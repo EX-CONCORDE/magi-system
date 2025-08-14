@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>MAGI SYSTEM</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="left-panel">
+            <div class="header-text">CURRENT</div>
+            <div class="lines"></div>
+            <div class="info-box">
+                <p>CODE: <span id="info-code">672</span></p>
+                <p>FILE: <span id="info-file">MAGI_SYS</span></p>
+                <p>EXTENTION: <span id="info-ext">4096</span></p>
+                <p>EX_MODE: <span id="info-mode">STBY</span></p>
+                <p>PRIORITY: <span id="info-priority">S+</span></p>
+            </div>
+            <div class="log-box-container">
+                <div class="log-box-header">SYSTEM LOG / DEBUG</div>
+                <div id="discussion-log" class="log-box">
+                    <p>SYSTEM STANDBY. 議題を入力してください。</p>
+                </div>
+            </div>
+            <div class="agenda-container">
+                 <textarea id="agenda-input" placeholder="ここに審議する議題を入力..."></textarea>
+                 <button id="start-button">承認プロセス開始</button>
+            </div>
+        </div>
+
+        <div class="center-panel">
+            <svg class="magi-connection-svg" viewbox="0 0 200 150">
+                <path d="M 100 35 L 50 115 L 150 115 Z" fill="none" stroke="#FFA500" stroke-width="2"/>
+            </svg>
+            <div class="magi-box balthazar" id="BALTHAZAR-2">
+                <div class="magi-title">BALTHAZAR-2</div>
+                <div class="magi-vote"></div>
+            </div>
+            <div class="magi-box casper" id="CASPER-3">
+                <div class="magi-title">CASPER-3</div>
+                <div class="magi-vote"></div>
+            </div>
+            <div class="magi-box melchior" id="MELCHIOR-1">
+                <div class="magi-title">MELCHIOR-1</div>
+                 <div class="magi-vote"></div>
+            </div>
+            <div class="magi-core">
+                MAGI・01
+                <div class="core-subtitle">ORIGINAL</div>
+            </div>
+        </div>
+
+        <div class="right-panel">
+            <div class="header-text">OPERATIONS</div>
+            <div class="lines"></div>
+            <div class="status-box protected">PROTECTED</div>
+            <div class="result-box">
+                <div id="final-result">---</div>
+            </div>
+        </div>
+    </div>
+    <script src="./renderer.js"></script>
+</body>
+</html>
