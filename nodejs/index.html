@@ -8,7 +8,7 @@
 <body>
     <div class="container">
         <div class="left-panel">
-            <div class="header-text">CURRENT</div>
+            <div class="header-text font-mincho">提訴</div>
             <div class="lines"></div>
             <div class="info-box">
                 <p>CODE: <span id="info-code">672</span></p>
@@ -30,33 +30,23 @@
         </div>
 
         <div class="center-panel">
-            <svg class="magi-connection-svg" viewbox="0 0 200 150">
-                <path d="M 100 35 L 50 115 L 150 115 Z" fill="none" stroke="#FFA500" stroke-width="2"/>
-            </svg>
-            <div class="magi-box balthazar" id="BALTHAZAR-2">
-                <div class="magi-title">BALTHAZAR-2</div>
-                <div class="magi-vote"></div>
-            </div>
-            <div class="magi-box casper" id="CASPER-3">
-                <div class="magi-title">CASPER-3</div>
-                <div class="magi-vote"></div>
-            </div>
-            <div class="magi-box melchior" id="MELCHIOR-1">
-                <div class="magi-title">MELCHIOR-1</div>
-                 <div class="magi-vote"></div>
-            </div>
-            <div class="magi-core">
-                MAGI・01
-                <div class="core-subtitle">ORIGINAL</div>
+            <div class="magi-image-container">
+                <div id="BALTHAZAR-2" class="magi-vote-overlay balthazar-vote font-mincho"></div>
+                <div id="CASPER-3" class="magi-vote-overlay casper-vote font-mincho"></div>
+                <div id="MELCHIOR-1" class="magi-vote-overlay melchior-vote font-mincho"></div>
+                
+                <div id="balthazar-blink" class="blinking-overlay balthazar-blink"></div>
+                <div id="casper-blink" class="blinking-overlay casper-blink"></div>
+                <div id="melchior-blink" class="blinking-overlay melchior-blink"></div>
             </div>
         </div>
 
         <div class="right-panel">
-            <div class="header-text">OPERATIONS</div>
+            <div class="header-text font-mincho">決議</div>
             <div class="lines"></div>
             <div class="status-box protected">PROTECTED</div>
             <div class="result-box">
-                <div id="final-result">---</div>
+                <div id="final-result" class="font-mincho">---</div>
             </div>
         </div>
     </div>
