@@ -3,26 +3,35 @@ const agendaInput = document.getElementById('agenda-input');
 const discussionLog = document.getElementById('discussion-log');
 const infoMode = document.getElementById('info-mode');
 const finalResult = document.getElementById('final-result');
+const statusBox = document.querySelector('.status-box');
 
-const magiBoxes = {
+const magiVoteOverlays = {
     'MELCHIOR-1': document.getElementById('MELCHIOR-1'),
     'BALTHAZAR-2': document.getElementById('BALTHAZAR-2'),
     'CASPER-3': document.getElementById('CASPER-3'),
 };
 
+// ★★★ 点滅オーバーレイ要素を取得 ★★★
+const magiBlinkOverlays = {
+    'MELCHIOR-1': document.getElementById('melchior-blink'),
+    'BALTHAZAR-2': document.getElementById('balthazar-blink'),
+    'CASPER-3': document.getElementById('casper-blink'),
+};
+
+let isDeliberationActive = false;
+
 // --- WebSocket接続 ---
 const socket = new WebSocket('ws://localhost:3000');
 
-socket.onopen = () => {
-    console.log('WebSocket connection established');
-};
+socket.onopen = () => console.log('WebSocket connection established');
 
 socket.onmessage = (event) => {
     const data = JSON.parse(event.data);
     
     switch (data.type) {
         case 'status':
-            updateStatus(data.payload);
+            // ★ 点滅状態を更新する
+            updateMagiBlinking(data.payload);
             break;
         case 'log':
             updateLog(data.payload);
@@ -37,62 +46,72 @@ socket.onmessage = (event) => {
             updateVote(data.payload);
             break;
         case 'final_decision':
+            isDeliberationActive = false;
             updateFinalDecision(data.payload);
+            updateOverallStatus();
             break;
     }
 };
 
-socket.onerror = (error) => {
-    console.error('WebSocket Error:', error);
-    updateLog('サーバーとの接続に失敗しました。');
-};
+socket.onerror = (error) => console.error('WebSocket Error:', error);
 
 // --- UI更新関数 ---
-function updateStatus(status) {
-    const allBoxes = Object.values(magiBoxes);
-    if (status === 'thinking') {
-        allBoxes.forEach(box => box.classList.add('thinking'));
+
+// ★★★ 点滅処理のロジックを追加・修正 ★★★
+function updateMagiBlinking(status) {
+    // 最初にすべての点滅を解除
+    Object.values(magiBlinkOverlays).forEach(overlay => overlay.classList.remove('thinking'));
+
+    if (status.thinking && status.thinking.length > 0) {
+        // 思考中のMAGIのオーバーレイだけを点滅させる
+        status.thinking.forEach(name => {
+            if (magiBlinkOverlays[name]) {
+                magiBlinkOverlays[name].classList.add('thinking');
+            }
+        });
+    }
+}
+
+function updateOverallStatus() {
+    if (isDeliberationActive) {
         startButton.disabled = true;
         infoMode.textContent = 'RUN';
+        statusBox.classList.add('deliberating');
     } else {
-        allBoxes.forEach(box => box.classList.remove('thinking'));
         startButton.disabled = false;
         infoMode.textContent = 'STBY';
+        statusBox.classList.remove('deliberating');
     }
 }
 
 function updateLog(message) {
-    discussionLog.innerHTML = `<p>${message}</p>` + discussionLog.innerHTML;
+    const p = document.createElement('p');
+    p.textContent = message;
+    discussionLog.prepend(p);
 }
 
 function updateDiscussion(opinion) {
-    const logMessage = `<strong>${opinion.name}:</strong> ${opinion.text}`;
-    discussionLog.innerHTML = `<p>${logMessage}</p>` + discussionLog.innerHTML;
-
-    // 発言中のMAGIを点滅させる
-    Object.values(magiBoxes).forEach(box => box.classList.remove('thinking'));
-    magiBoxes[`${opinion.name}`].classList.add('thinking');
-
-    // 一定時間後に点滅を停止 (すべての発言が終わってからの方が適切かもしれません)
-    // setTimeout(() => {
-    //     Object.values(magiBoxes).forEach(box => box.classList.remove('thinking'));
-    // }, 1000);
+    const p = document.createElement('p');
+    p.innerHTML = `<strong>${opinion.name}:</strong> ${opinion.text}`;
+    discussionLog.prepend(p);
 }
 
 function updateVote(vote) {
-    const box = magiBoxes[vote.name];
-    const voteEl = box.querySelector('.magi-vote');
-    voteEl.textContent = vote.vote;
-    if (vote.vote === '可決') {
-        voteEl.classList.add('approved');
-    } else {
-        voteEl.classList.add('rejected');
-        box.classList.add('rejected-bg'); // 背景色を赤に変更
+    const voteOverlay = magiVoteOverlays[vote.name];
+    if (voteOverlay) {
+        voteOverlay.textContent = vote.vote;
+        voteOverlay.classList.remove('approved', 'rejected');
+        if (vote.vote === '可決') {
+            voteOverlay.classList.add('approved');
+        } else {
+            voteOverlay.classList.add('rejected');
+        }
     }
 }
 
 function updateFinalDecision(decision) {
     finalResult.textContent = decision;
+    finalResult.classList.remove('approved', 'rejected');
     if (decision === '可決') {
         finalResult.classList.add('approved');
     } else {
@@ -103,14 +122,15 @@ function updateFinalDecision(decision) {
 function resetUI() {
     discussionLog.innerHTML = '';
     finalResult.textContent = '---';
-    finalResult.className = '';
+    finalResult.className = 'font-mincho';
     
-    Object.values(magiBoxes).forEach(box => {
-        box.className = 'magi-box ' + box.id.toLowerCase().split('-')[0]; // 元のクラスに戻す
-        const voteEl = box.querySelector('.magi-vote');
-        voteEl.textContent = '';
-        voteEl.className = 'magi-vote';
+    Object.values(magiVoteOverlays).forEach(overlay => {
+        overlay.textContent = '';
+        overlay.classList.remove('approved', 'rejected');
     });
+
+    // ★ リセット時に点滅もクリアする
+    updateMagiBlinking({ thinking: [] });
 }
 
 // --- スタートボタンの処理 ---
@@ -120,17 +140,17 @@ startButton.addEventListener('click', async () => {
         alert('審議する議題を入力してください。');
         return;
     }
-
+    isDeliberationActive = true;
+    updateOverallStatus();
     try {
         await fetch('http://localhost:3000/deliberate', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ agenda }),
         });
     } catch (error) {
         console.error('Error starting deliberation:', error);
-        updateLog('エラー: 審議開始に失敗しました。');
+        isDeliberationActive = false;
+        updateOverallStatus();
     }
 });

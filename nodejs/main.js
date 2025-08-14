@@ -4,7 +4,7 @@ const { app, BrowserWindow } = require('electron');
 function createWindow() {
     // ブラウザウィンドウを作成
     const mainWindow = new BrowserWindow({
-        width: 1200, // ★幅を1000から1200に拡大
+        width: 1300, // ★幅を1200から1300に拡大
         height: 750,
         webPreferences: {
             nodeIntegration: true,
