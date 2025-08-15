@@ -5,17 +5,11 @@ const infoMode = document.getElementById('info-mode');
 const finalResult = document.getElementById('final-result');
 const statusBox = document.querySelector('.status-box');
 
-const magiVoteOverlays = {
+// ★★★ 操作対象を台形のMAGIボックスに戻す ★★★
+const magiBoxes = {
     'MELCHIOR-1': document.getElementById('MELCHIOR-1'),
     'BALTHAZAR-2': document.getElementById('BALTHAZAR-2'),
     'CASPER-3': document.getElementById('CASPER-3'),
-};
-
-// ★★★ 点滅オーバーレイ要素を取得 ★★★
-const magiBlinkOverlays = {
-    'MELCHIOR-1': document.getElementById('melchior-blink'),
-    'BALTHAZAR-2': document.getElementById('balthazar-blink'),
-    'CASPER-3': document.getElementById('casper-blink'),
 };
 
 let isDeliberationActive = false;
@@ -30,7 +24,6 @@ socket.onmessage = (event) => {
     
     switch (data.type) {
         case 'status':
-            // ★ 点滅状態を更新する
             updateMagiBlinking(data.payload);
             break;
         case 'log':
@@ -57,16 +50,13 @@ socket.onerror = (error) => console.error('WebSocket Error:', error);
 
 // --- UI更新関数 ---
 
-// ★★★ 点滅処理のロジックを追加・修正 ★★★
+// ★★★ 点滅ロジックを台形ボックスに戻す ★★★
 function updateMagiBlinking(status) {
-    // 最初にすべての点滅を解除
-    Object.values(magiBlinkOverlays).forEach(overlay => overlay.classList.remove('thinking'));
-
+    Object.values(magiBoxes).forEach(box => box.classList.remove('thinking'));
     if (status.thinking && status.thinking.length > 0) {
-        // 思考中のMAGIのオーバーレイだけを点滅させる
         status.thinking.forEach(name => {
-            if (magiBlinkOverlays[name]) {
-                magiBlinkOverlays[name].classList.add('thinking');
+            if (magiBoxes[name]) {
+                magiBoxes[name].classList.add('thinking');
             }
         });
     }
@@ -96,22 +86,22 @@ function updateDiscussion(opinion) {
     discussionLog.prepend(p);
 }
 
+// ★★★ 投票結果の表示ロジックを台形ボックス用に戻す ★★★
 function updateVote(vote) {
-    const voteOverlay = magiVoteOverlays[vote.name];
-    if (voteOverlay) {
-        voteOverlay.textContent = vote.vote;
-        voteOverlay.classList.remove('approved', 'rejected');
-        if (vote.vote === '可決') {
-            voteOverlay.classList.add('approved');
-        } else {
-            voteOverlay.classList.add('rejected');
-        }
+    const box = magiBoxes[vote.name];
+    const voteEl = box.querySelector('.magi-vote');
+    voteEl.textContent = vote.vote;
+    if (vote.vote === '可決') {
+        voteEl.classList.add('approved');
+        box.classList.remove('rejected-bg');
+    } else {
+        voteEl.classList.add('rejected');
+        box.classList.add('rejected-bg');
     }
 }
 
 function updateFinalDecision(decision) {
     finalResult.textContent = decision;
-    finalResult.classList.remove('approved', 'rejected');
     if (decision === '可決') {
         finalResult.classList.add('approved');
     } else {
@@ -124,13 +114,12 @@ function resetUI() {
     finalResult.textContent = '---';
     finalResult.className = 'font-mincho';
     
-    Object.values(magiVoteOverlays).forEach(overlay => {
-        overlay.textContent = '';
-        overlay.classList.remove('approved', 'rejected');
+    Object.values(magiBoxes).forEach(box => {
+        box.classList.remove('rejected-bg');
+        const voteEl = box.querySelector('.magi-vote');
+        voteEl.textContent = '';
+        voteEl.className = 'magi-vote font-mincho';
     });
-
-    // ★ リセット時に点滅もクリアする
-    updateMagiBlinking({ thinking: [] });
 }
 
 // --- スタートボタンの処理 ---
