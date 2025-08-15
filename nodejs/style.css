@@ -106,8 +106,8 @@ body {
 }
 
 .magi-box {
-    background-color: #004080;
-    border: 3px solid #00BFFF;
+    background-color: #00AEEF;
+    border: 3px solid #7DF9FF;
     transition: background-color 0.25s, border-color 0.25s;
     display: flex;
     flex-direction: column;
@@ -116,7 +116,8 @@ body {
     width: 100%;
     box-sizing: border-box;
     min-height: 140px;
-    position: relative; /* 線の基準点のため */
+    position: relative;
+    z-index: 1;
 }
 
 .balthazar { 
@@ -137,25 +138,28 @@ body {
 }
 
 @keyframes thinking-blink {
-    0% { background-color: #002040; }
-    50% { background-color: #004080; }
-    100% { background-color: #002040; }
+    0% { background-color: #005F7F; }
+    50% { background-color: #00AEEF; }
+    100% { background-color: #005F7F; }
 }
 .magi-box.thinking {
     animation: thinking-blink 0.5s infinite;
 }
 
 .magi-box.rejected-bg {
-    background-color: #600000;
-    border-color: #FF2222;
+    background-color: #C00000;
+    border-color: #FF5555;
 }
 
-.magi-title {
-    font-size: 1.5em;
-    font-weight: bold;
-    color: #FFF;
+.magi-name-display {
+    font-size: 1.2em;
+    font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif !important; 
+    font-weight: bold !important;
+    color: #000;
+    text-shadow: 0 0 3px #FFF;
     text-align: center;
 }
+
 .magi-vote {
     margin-top: 10px;
     font-size: 2.2em;
@@ -176,6 +180,7 @@ body {
     align-items: center;
     font-size: 1.2em;
     font-weight: bold;
+    z-index: 1;
 }
 .core-subtitle {
     font-size: 0.7em;
@@ -195,63 +200,52 @@ body {
     border: 3px solid #FFA500; flex-grow: 1; display: flex;
     justify-content: center; align-items: center;
 }
-#final-result { font-size: 5em; font-weight: bold; }
+#final-result {
+    font-size: 5em;
+    font-weight: bold;
+}
 #final-result.approved { color: #00FF00; }
 #final-result.rejected { color: #FF0000; }
 
+/* ★★★ '審議中'用の点滅アニメーション ★★★ */
 @keyframes slow-blink {
     0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; }
 }
 
-.status-box.deliberating {
-    color: orange; border-color: orange; animation: slow-blink 2s infinite;
-    font-size: 0; display: flex; justify-content: center; align-items: center;
-}
-.status-box.deliberating::before {
-    content: '審議中';
-    font-family: 'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
-    font-weight: 700; font-size: 1.8rem;
-    letter-spacing: 5px; transform: scale(1.1, 0.95);
+/* ★★★ '審議中'用の新しいスタイル定義 ★★★ */
+#final-result.deliberating-verdict {
+    color: orange;
+    font-size: 4em; /* 少し小さめのフォントサイズ */
+    animation: slow-blink 2s infinite;
 }
 
+/* ★★★ 不要になった 'status-box' の審議中スタイルを削除 ★★★ */
+/* .status-box.deliberating { ... }
+.status-box.deliberating::before { ... } 
+*/
+
 .magi-core::before {
-    content: '';
-    display: block;
-    position: absolute;
-    background-color: #FFA500;
-    height: 8px;
-    width: 135%;
-    bottom: -40px;
-    left: 50%;
-    transform: translateX(-50%);
+    content: ''; display: block; position: absolute;
+    background-color: #FFA500; height: 8px;
+    width: 135%; bottom: -40px;
+    left: 50%; transform: translateX(-50%);
     z-index: -1;
 }
 
-/* ★★★ 古い斜め線の指定を削除 ★★★ */
-/* .magi-core::after { ... } */
-
-
-/* ★★★ 新しい接続線のスタイル ★★★ */
 .connector-line {
     position: absolute;
     background-color: #FFA500;
     height: 8px;
-    width: 130px; /* 線の長さをピクセルで指定 */
-    z-index: -1;
+    width: 130px;
+    z-index: 0;
 }
-
-/* Balthazar -> Melchior (右下への線) */
 .line-br {
-    top: 42%;
-    left: 60%;
+    top: 42%; left: 60%;
     transform: rotate(58deg);
     transform-origin: top left;
 }
-
-/* Balthazar -> Casper (左下への線) */
 .line-bl {
-    top: 42%;
-    right: 60%;
+    top: 42%; right: 60%;
     transform: rotate(-58deg);
     transform-origin: top right;
 }
