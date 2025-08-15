@@ -121,8 +121,8 @@ body {
 .balthazar { 
     grid-area: balthazar; 
     /* 横長の四角形の下側両角をカットする形状 */
-    clip-path: polygon(0 0, 100% 0, 100% 80%, 75% 100%, 25% 100%, 0 80%);
-    height: 50%;
+    clip-path: polygon(0 0, 100% 0, 100% 80%, 70% 100%, 30% 100%, 0 80%);
+    height: 70%;
     align-self: center;
     /* ★★★ 幅を約3分の1に設定 ★★★ */
     width: 33.33%;
@@ -220,4 +220,30 @@ body {
     font-family: 'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
     font-weight: 700; font-size: 1.8rem;
     letter-spacing: 5px; transform: scale(1.1, 0.95);
+}
+
+/* ★★★ CasperとMelchiorを繋ぐオレンジ色の線 ★★★ */
+.magi-core::before {
+    content: '';
+    display: block;
+    position: absolute;
+    background-color: #FFA500; /* オレンジ色 */
+
+    /* --- ↓↓ ここから下の値を自由に調節してください ↓↓ --- */
+
+    /* 線の太さ（高さ） */
+    height: 10px;
+
+    /* 線の長さ（幅） */
+    width: 40%;
+
+    /* 線の縦方向の位置（MAGI・01の文字からの距離） */
+    bottom: 160px;
+
+    /* --- ↑↑ ここまで調節可能な値 ↑↑ --- */
+
+    /* 以下は線を中央に配置するための設定です */
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: -1; /* 文字の背面に線を配置 */
 }
