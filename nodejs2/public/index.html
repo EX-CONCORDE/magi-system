@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>MAGI Debate (Lite)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="./favicon.svg">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="title">MAGI 審議パネル</div>
+      <div class="topline"></div>
+    </header>
+
+    <main class="layout">
+      <!-- 左カラム：議題 / ログ -->
+      <section class="left">
+        <div class="panel input-panel">
+          <label for="agenda-input">議題</label>
+          <textarea id="agenda-input" placeholder="例）今日は土曜日なので夜更かししてもいいか。"></textarea>
+          <div class="controls">
+            <button id="start-button">審議開始</button>
+            <span id="status-indicator" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <div class="divider-vertical"></div>
+
+        <div class="panel log-panel">
+          <div class="panel-title">ログ</div>
+          <div id="discussion-log" class="scroll"></div>
+        </div>
+      </section>
+
+      <!-- センター：三人格 -->
+      <section class="center">
+        <div class="divider-vertical left"></div>
+        <div class="personas">
+          <div class="persona" id="m1" data-name="MELCHIOR-1">
+            <div class="persona-head">
+              <div class="dot"></div>
+              <div class="name">MELCHIOR-1</div>
+            </div>
+            <div class="persona-body" id="m1-text">待機中…</div>
+          </div>
+          <div class="persona" id="m2" data-name="BALTHAZAR-2">
+            <div class="persona-head">
+              <div class="dot"></div>
+              <div class="name">BALTHAZAR-2</div>
+            </div>
+            <div class="persona-body" id="m2-text">待機中…</div>
+          </div>
+          <div class="persona" id="m3" data-name="CASPER-3">
+            <div class="persona-head">
+              <div class="dot"></div>
+              <div class="name">CASPER-3</div>
+            </div>
+            <div class="persona-body" id="m3-text">待機中…</div>
+          </div>
+        </div>
+        <div class="divider-vertical right"></div>
+      </section>
+
+      <!-- 右カラム：最終決定 -->
+      <section class="right">
+        <div class="panel decision-panel">
+          <div class="panel-title">最終決定</div>
+          <div id="final-decision">—</div>
+          <div class="votes">
+            <div class="vote-line"><span>MELCHIOR-1</span><b id="v1">—</b></div>
+            <div class="vote-line"><span>BALTHAZAR-2</span><b id="v2">—</b></div>
+            <div class="vote-line"><span>CASPER-3</span><b id="v3">—</b></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- オレンジのボトムライン（見た目維持・軽量） -->
+    <footer class="bottomline"></footer>
+  </div>
+
+  <script src="./renderer.js" defer></script>
+</body>
+</html>
