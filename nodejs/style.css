@@ -1,11 +1,11 @@
 /* ゴシック体と明朝体の両方を読み込み */
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Gothic&family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap');
 
 body {
     background-color: #000;
     color: #FFA500;
-    font-family: 'Orbitron', 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
+    font-family: 'Noto Sans Gothic', 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
     overflow: hidden;
     margin: 0;
     padding: 15px;
