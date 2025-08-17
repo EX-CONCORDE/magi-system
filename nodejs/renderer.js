@@ -2,8 +2,7 @@ const startButton = document.getElementById('start-button');
 const agendaInput = document.getElementById('agenda-input');
 const discussionLog = document.getElementById('discussion-log');
 const infoMode = document.getElementById('info-mode');
-const finalResult = document.getElementById('final-result');
-const statusBox = document.querySelector('.status-box');
+const resultBox = document.querySelector('.result-box');
 
 const magiBoxes = {
     'MELCHIOR-1': document.getElementById('MELCHIOR-1'),
@@ -15,11 +14,7 @@ let isDeliberationActive = false;
 
 // --- WebSocket接続 ---
 const socket = new WebSocket('ws://localhost:3000');
-
-socket.onopen = () => {
-    console.log('WebSocket connection established');
-};
-
+socket.onopen = () => console.log('WebSocket connection established');
 socket.onmessage = (event) => {
     const data = JSON.parse(event.data);
     
@@ -31,7 +26,8 @@ socket.onmessage = (event) => {
             updateLog(data.payload);
             break;
         case 'clear':
-            resetUI();
+            // サーバーからのclear命令ではログとMAGIの色のみリセット
+            resetLogAndVotes();
             break;
         case 'discussion':
             updateDiscussion(data.payload);
@@ -46,11 +42,7 @@ socket.onmessage = (event) => {
             break;
     }
 };
-
-socket.onerror = (error) => {
-    console.error('WebSocket Error:', error);
-    updateLog('サーバーとの接続に失敗しました。');
-};
+socket.onerror = (error) => console.error('WebSocket Error:', error);
 
 // --- UI更新関数 ---
 
@@ -65,25 +57,15 @@ function updateMagiBlinking(status) {
     }
 }
 
-// ★★★ この関数を修正 ★★★
 function updateOverallStatus() {
     if (isDeliberationActive) {
-        // 審議がアクティブな場合
         startButton.disabled = true;
         infoMode.textContent = 'RUN';
-        // ★ PROTECTEDボックスのクラス操作を削除
-        // statusBox.classList.add('deliberating');
-
-        // ★ 最終決議エリアに「審議中」と表示し、点滅用クラスを追加
-        finalResult.textContent = '審議中';
-        finalResult.className = 'font-mincho deliberating-verdict';
-
+        // 結果ボックスを表示し、「審議中」状態にする
+        resultBox.className = 'result-box deliberating';
     } else {
-        // 審議が終了または開始前の場合
         startButton.disabled = false;
         infoMode.textContent = 'STBY';
-        // ★ PROTECTEDボックスのクラス操作を削除
-        // statusBox.classList.remove('deliberating');
     }
 }
 
@@ -108,23 +90,18 @@ function updateVote(vote) {
     }
 }
 
-// ★★★ この関数を修正 ★★★
 function updateFinalDecision(decision) {
-    finalResult.textContent = decision;
-    // ★ 審議中用のクラスを削除し、結果用のクラスを付け直す
-    finalResult.className = 'font-mincho';
+    resultBox.classList.remove('hidden');
     if (decision === '可決') {
-        finalResult.classList.add('approved');
+        resultBox.className = 'result-box approved';
     } else {
-        finalResult.classList.add('rejected');
+        resultBox.className = 'result-box rejected';
     }
 }
 
-function resetUI() {
+// ログと投票結果のみをリセットする関数
+function resetLogAndVotes() {
     discussionLog.innerHTML = '';
-    finalResult.textContent = '---';
-    finalResult.className = 'font-mincho';
-    
     Object.values(magiBoxes).forEach(box => {
         box.classList.remove('rejected-bg');
     });
@@ -138,20 +115,20 @@ startButton.addEventListener('click', async () => {
         return;
     }
 
+    // ★ 開始時にまずUIをリセット（結果ボックスを隠す）
+    resultBox.classList.add('hidden');
+
     isDeliberationActive = true;
     updateOverallStatus();
 
     try {
         await fetch('http://localhost:3000/deliberate', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ agenda }),
         });
     } catch (error) {
         console.error('Error starting deliberation:', error);
-        updateLog('エラー: 審議開始に失敗しました。');
         isDeliberationActive = false;
         updateOverallStatus();
     }

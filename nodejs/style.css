@@ -5,7 +5,7 @@
 body {
     background-color: #000;
     color: #FFA500;
-    font-family: 'Orbitron', 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
+    font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
     overflow: hidden;
     margin: 0;
     padding: 15px;
@@ -153,21 +153,10 @@ body {
 
 .magi-name-display {
     font-size: 1.2em;
-    font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif !important; 
-    font-weight: bold !important;
     color: #000;
     text-shadow: 0 0 3px #FFF;
     text-align: center;
 }
-
-.magi-vote {
-    margin-top: 10px;
-    font-size: 2.2em;
-    font-weight: bold;
-    text-align: center;
-}
-.magi-vote.approved { color: #00FF00; }
-.magi-vote.rejected { color: #FF2222; }
 
 .magi-core {
     position: absolute;
@@ -196,33 +185,46 @@ body {
 }
 .status-box.protected { color: #00FF00; border-color: #00FF00; }
 
+/* ★★★ ここから結果表示エリアのスタイルを全面的に変更 ★★★ */
 .result-box {
-    border: 3px solid #FFA500; flex-grow: 1; display: flex;
-    justify-content: center; align-items: center;
+    border-width: 4px;
+    border-style: double;
+    flex-grow: 1; 
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transition: opacity 0.3s, color 0.3s, border-color 0.3s;
 }
-#final-result {
-    font-size: 5em;
+.result-box.hidden {
+    display: none;
+}
+.result-text {
+    display: none; /* 初期状態ではすべてのテキストを非表示 */
+    font-size: 4em;
     font-weight: bold;
 }
-#final-result.approved { color: #00FF00; }
-#final-result.rejected { color: #FF0000; }
 
-/* ★★★ '審議中'用の点滅アニメーション ★★★ */
+/* 状態クラスに応じて表示するテキストと色を決定 */
+.result-box.adjusting { border-color: yellow; color: yellow; }
+.result-box.adjusting #result-adjusting { display: block; }
+
+.result-box.deliberating {
+    border-color: orange;
+    color: orange;
+    animation: slow-blink 2s infinite;
+}
+.result-box.deliberating #result-deliberating { display: block; }
+
+.result-box.approved { border-color: #00AEEF; color: #00AEEF; }
+.result-box.approved #result-approved { display: block; font-size: 5em; }
+
+.result-box.rejected { border-color: #C00000; color: #C00000; }
+.result-box.rejected #result-rejected { display: block; font-size: 5em; }
+
+
 @keyframes slow-blink {
     0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; }
 }
-
-/* ★★★ '審議中'用の新しいスタイル定義 ★★★ */
-#final-result.deliberating-verdict {
-    color: orange;
-    font-size: 4em; /* 少し小さめのフォントサイズ */
-    animation: slow-blink 2s infinite;
-}
-
-/* ★★★ 不要になった 'status-box' の審議中スタイルを削除 ★★★ */
-/* .status-box.deliberating { ... }
-.status-box.deliberating::before { ... } 
-*/
 
 .magi-core::before {
     content: ''; display: block; position: absolute;
