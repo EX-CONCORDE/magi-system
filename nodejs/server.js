@@ -42,30 +42,28 @@ function broadcast(data) {
 const personalities = {
     'MELCHIOR-1': '科学者として、提示された議題をデータと論理のみに基づき、効率性と実現可能性を最優先して評価してください。感情的、倫理的な側面は分析から意図的に排除し、客観的な事実のみで結論を出してください。',
     'BALTHAZAR-2': '母親として、提示された議題が人間、特に弱者に与える影響を最優先に考慮してください。倫理、道徳、そして命の尊厳が、いかなる効率性や論理よりも重要です。少しでも懸念があれば、潜在的なリスクや苦痛を回避することを第一に、ためらわずに「否決」してください。',
-    'CASPER-3': '一人の人間として、また現実主義者として、提示された議題の現実的な落とし所や、社会全体に与える調和・不和を直感的に評価してください。論理や倫理だけでなく、人々の感情や「空気感」を読み取り、最終的に最も波風が立たない、あるいは現実的に受け入れられるであろう結論を出してください。時には、他の二者の意見とは全く異なる、大胆な第三の視点を持つこともあります。',
+    'CASPER-3': '一人の人間として、女として、また現実主義者として、提示された議題の現実的な落とし所や、社会全体に与える調和・不和を直感的に評価してください。論理や倫理だけでなく、人々の感情や「空気感」を読み取り、最終的に最も波風が立たない、あるいは現実的に受け入れられるであろう結論を出してください。時には、他の二者の意見とは全く異なる、大胆な第三の視点を持つこともあります。',
 };
-
-// ★★★ ここから議論フローを全面的に書き換え ★★★
 
 let conversationHistory = '';
 let lastUtterances = {};
 
 async function runMagiDeliberation(agenda) {
     const startTime = Date.now();
-    const timeLimit = 150 * 1000; // 2分半でタイムアウト
+    const timeLimit = 150 * 1000;
 
     conversationHistory = `議題: 「${agenda}」\n\n`;
     lastUtterances = {};
     broadcast({ type: 'log', payload: `議題受信: ${agenda}` });
     broadcast({ type: 'clear' });
 
-    // --- ステップ1: 全員の初期意見陳述 ---
+    // ステップ1: 全員の初期意見陳述
     broadcast({ type: 'log', payload: `第1次討論: 初期意見陳述` });
     await runGroupDiscussion(agenda, `あなたの立場から最初の意見を簡潔に述べてください。`);
 
-    // --- ステップ2: 自律的ディベート・ループ ---
+    // ステップ2: 自律的ディベート・ループ
     let loopCount = 0;
-    const maxLoops = 6; // 最大6回の対話ループ
+    const maxLoops = 6;
 
     while (loopCount < maxLoops) {
         loopCount++;
@@ -74,7 +72,7 @@ async function runMagiDeliberation(agenda) {
             break;
         }
 
-        // --- フェーズ1: 全員が次の行動を意思決定 ---
+        // フェーズ1: 全員が次の行動を意思決定
         broadcast({ type: 'log', payload: `第${loopCount + 1}次討論: 各人格が思考中...` });
         broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
         
@@ -83,15 +81,14 @@ async function runMagiDeliberation(agenda) {
         );
         broadcast({ type: 'status', payload: { thinking: [] } });
 
-        // --- 投票の動議をチェック ---
+        // 投票の動議をチェック
         const voteCallers = decisions.filter(d => d.action === 'VOTE');
         if (voteCallers.length >= 2 || loopCount >= maxLoops) {
             broadcast({ type: 'log', payload: `${voteCallers.map(v=>v.name).join(', ')}による動議に基づき、最終投票へ移行...` });
             break; 
         }
 
-        // --- フェーズ2: 発言者を選び、発言を生成 ---
-        // 優先度: 反論 > 質問 > 意見陳述
+        // フェーズ2: 発言者を選び、発言を生成
         const speakerDecision = decisions.find(d => d.action === 'REBUTTAL') || decisions.find(d => d.action === 'QUESTION') || decisions[Math.floor(Math.random() * decisions.length)];
         
         const { name: speaker, action, target } = speakerDecision;
@@ -117,13 +114,13 @@ async function runMagiDeliberation(agenda) {
         await delay(1500);
     }
 
-    // --- ステップ3: 最終投票 ---
+    // ステップ3: 最終投票
     broadcast({ type: 'log', payload: '最終投票シーケンスに移行...' });
     const finalVotes = await Promise.all(Object.keys(personalities).map(name => getMagiFinalVote(name, personalities[name], agenda, conversationHistory)));
     finalVotes.forEach(vote => broadcast({ type: 'vote', payload: vote }));
     await delay(1000);
 
-    // --- 最終結論 ---
+    // 最終結論
     const approvedCount = finalVotes.filter(v => v.vote === '可決').length;
     const finalDecision = approvedCount > 1 ? '可決' : '否決';
     broadcast({ type: 'log', payload: `最終結論: ${finalDecision}` });
@@ -145,29 +142,9 @@ async function runGroupDiscussion(agenda, instruction) {
     await delay(1500);
 }
 
-// ★★★ 新しいヘルパー関数: 次の行動を決定させる ★★★
 async function getMagiNextMove(name, personality, agenda, history) {
     const systemPrompt = `あなたはマギシステムの一員、${name}です。役割は「${personality}」。`;
-    const userPrompt = `現在の議題は「${agenda}」です。以下の議論の状況を分析し、あなたの次の行動を決定してください。
-
-議論の履歴:
-${history}
-
-あなたの次の行動を以下の選択肢から選び、必ず「行動,相手」の形式で回答してください。
-例: REBUTTAL,BALTHAZAR-2
-
-選択可能な【行動】:
-- REBUTTAL: 他人格の意見に具体的に反論する
-- QUESTION: 他人格の意見に質問して深掘りする
-- STATEMENT: 議論全体に対して自身の意見を述べる
-- VOTE: 議論は尽くされたと判断し、最終投票を提案する
-
-選択可能な【相手】:
-- MELCHIOR-1
-- BALTHAZAR-2
-- CASPER-3
-- ALL (STATEMENT または VOTE の場合)`;
-
+    const userPrompt = `現在の議題は「${agenda}」です。以下の議論の状況を分析し、あなたの次の行動を決定してください。\n\n議論の履歴:\n${history}\n\nあなたの次の行動を以下の選択肢から選び、必ず「行動,相手」の形式で回答してください。\n例: REBUTTAL,BALTHAZAR-2\n\n選択可能な【行動】:\n- REBUTTAL: 他人格の意見に具体的に反論する\n- QUESTION: 他人格の意見に質問して深掘りする\n- STATEMENT: 議論全体に対して自身の意見を述べる\n- VOTE: 議論は尽くされたと判断し、最終投票を提案する\n\n選択可能な【相手】:\n- MELCHIOR-1\n- BALTHAZAR-2\n- CASPER-3\n- ALL (STATEMENT または VOTE の場合)`;
     try {
         const response = await fetch("http://localhost:1234/v1/chat/completions", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -177,20 +154,18 @@ ${history}
                 temperature: 0.5, max_tokens: 20,
             }),
         });
-        if (!response.ok) throw new Error(`API request failed with status ${response.status}`);
+        if (!response.ok) throw new Error(`API request failed`);
         const data = await response.json();
         const [action, target] = data.choices[0].message.content.trim().replace(/\s/g, '').split(',');
-
         const validActions = ['REBUTTAL', 'QUESTION', 'STATEMENT', 'VOTE'];
         const validTargets = ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3', 'ALL'];
-
         if (validActions.includes(action) && validTargets.includes(target)) {
             return { name, action, target };
         }
-        return { name, action: 'STATEMENT', target: 'ALL' }; // 不正な応答の場合のフォールバック
+        return { name, action: 'STATEMENT', target: 'ALL' };
     } catch (error) {
         console.error(`Error in getMagiNextMove for ${name}:`, error);
-        return { name, action: 'STATEMENT', target: 'ALL' }; // エラーの場合のフォールバック
+        return { name, action: 'STATEMENT', target: 'ALL' };
     }
 }
 
@@ -216,9 +191,13 @@ async function getMagiResponse(name, personality, agenda, instruction, history =
         return { name, text: "異常発生: ローカルAIモデルとの通信に失敗しました。LMStudioでサーバーが起動しているか確認してください。" };
     }
 }
+
+// ★★★ この関数内の指示文(プロンプト)を修正 ★★★
 async function getMagiFinalVote(name, personality, agenda, history) {
     const systemPrompt = `あなたはマギシステムの一員、${name}です。役割は「${personality}」。`;
-    const userPrompt = `以下の議題に関する最終討論が終了しました。これまでの議論をすべて考慮し、最終的な結論を「可決」または「否決」のどちらか一言で下してください。理由やその他の言葉は一切含めず、「可決」か「否決」の二文字のみを回答してください。\n議題: 「${agenda}」\n議論の履歴:\n${history}\nあなたの最終判断 (可決/否決):`;
+    // 最終判断時に、改めて自身の役割を強く意識させ、他者に流されないよう指示する
+    const userPrompt = `最終討論が終了しました。これまでの議論をすべて踏まえた上で、しかし最終的にはあなた自身の最も重要な役割である「${personality}」という観点から、独立した最終判断を下してください。他の人格の意見に流される必要はありません。あなたの最も基本的な使命に基づいて、「可決」または「否決」のどちらか一言で回答してください。\n\n議題: 「${agenda}」\n\nあなたの最終判断 (可決/否決):`;
+
     try {
         const response = await fetch("http://localhost:1234/v1/chat/completions", {
             method: "POST", headers: { "Content-Type": "application/json" },
