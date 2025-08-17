@@ -244,3 +244,18 @@ body {
     transform: rotate(-58deg);
     transform-origin: top right;
 }
+
+/* 発話中点滅（青台形に .talking を付与） */
+@keyframes magi-blink {
+  0% { opacity: 1; }
+  100% { opacity: 0.45; }
+}
+.talking {
+  animation: magi-blink 0.1s steps(1, end) infinite alternate;
+}
+
+/* ランプONの強調（既存色/配置はそのまま） */
+.lamp--on {
+  filter: brightness(1.35) saturate(1.2) drop-shadow(0 0 6px currentColor);
+  opacity: 1 !important;
+}

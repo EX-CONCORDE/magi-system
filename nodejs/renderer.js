@@ -1,155 +1,147 @@
-// --- DOM要素の取得 ---
-const startButton = document.getElementById('start-button');
-const agendaInput = document.getElementById('agenda-input');
-const discussionLog = document.getElementById('discussion-log');
-const infoMode = document.getElementById('info-mode');
-
-// 4つの決議ボックスを個別に取得
-const resultItems = {
-    adjusting: document.getElementById('result-adjusting'),
-    deliberating: document.getElementById('result-deliberating'),
-    approved: document.getElementById('result-approved'),
-    rejected: document.getElementById('result-rejected'),
-};
-
-const magiBoxes = {
-    'MELCHIOR-1': document.getElementById('MELCHIOR-1'),
-    'BALTHAZAR-2': document.getElementById('BALTHAZAR-2'),
-    'CASPER-3': document.getElementById('CASPER-3'),
-};
-
-// --- WebSocket接続 ---
-const socket = new WebSocket('ws://localhost:3000');
-socket.onopen = () => console.log('WebSocket connection established');
-socket.onmessage = (event) => {
-    const data = JSON.parse(event.data);
-    switch (data.type) {
-        case 'status': updateMagiBlinking(data.payload); break;
-        case 'log': updateLog(data.payload); break;
-        case 'clear': resetLogAndVotes(); break;
-        case 'discussion': updateDiscussion(data.payload); break;
-        case 'vote': updateVote(data.payload); break;
-        case 'final_decision':
-            setResultDisplay(data.payload === '可決' ? 'approved' : 'rejected');
-            startButton.disabled = false;
-            infoMode.textContent = 'STBY';
-            break;
-    }
-};
-socket.onerror = (error) => console.error('WebSocket Error:', error);
-
-
-// --- 起動アニメーション ---
+// renderer.js — UIは不変。clear時の審議中維持・点滅の可視化・4灯の実体ID制御を修正
 document.addEventListener('DOMContentLoaded', () => {
-    const lamps = document.querySelectorAll('.lamp');
-    const defaultOnLamps = document.querySelectorAll('.default-on');
-    setTimeout(() => { lamps.forEach(lamp => lamp.classList.add('is-lit')); }, 500);
-    setTimeout(() => { lamps.forEach(lamp => lamp.classList.remove('is-lit')); }, 1500);
-    setTimeout(() => { defaultOnLamps.forEach(lamp => lamp.classList.add('is-lit')); }, 2500);
-});
+  // --- WebSocket ---
+  const WS_URL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + (location.host || 'localhost:3000');
+  let socket; try { socket = new WebSocket(WS_URL); } catch (e) { console.error(e); }
+  // message でデータを受け取ります。:contentReference[oaicite:7]{index=7}
 
+  const $ = (id) => document.getElementById(id);
 
-// --- UI更新関数 ---
+  // --- MAGI（BALTHAZARはH抜けにフォールバック）
+  const panel = {
+    MELCHIOR: $('MELCHIOR-1'),
+    BALTHAZAR: $('BALTHAZAR-2') || $('BALTAZAR-2'),
+    CASPER:   $('CASPER-3'),
+  };
 
-// ★★★ 結果表示を完全に制御する新しい関数 ★★★
-function setResultDisplay(state) {
-    // 1. まず、すべての結果ボックスを非表示にする
-    Object.values(resultItems).forEach(item => item.style.display = 'none');
-    
-    // 2. 指定された状態のボックスだけを表示する
-    const targetItem = resultItems[state];
-    if (targetItem) {
-        targetItem.style.display = 'flex';
-    }
-}
+  // --- 右パネル（実体）
+  const headers = { left: $('header-left'), right: $('header-right') };
+  const resultGrid = document.querySelector('.result-grid'); // これ自体が .lamp
+  const result = {
+    adjusting:    $('result-adjusting'),
+    deliberating: $('result-deliberating'),
+    approved:     $('result-approved'),
+    rejected:     $('result-rejected'),
+  };
 
-function updateMagiBlinking(status) {
-    Object.values(magiBoxes).forEach(box => box.classList.remove('thinking'));
-    if (status.thinking && status.thinking.length > 0) {
-        status.thinking.forEach(name => {
-            if (magiBoxes[name]) {
-                magiBoxes[name].classList.add('thinking');
-            }
-        });
-    }
-}
+  // --- ログ
+  const logBox = $('discussion-log');
+  const log = (t)=>{ if(!logBox) return; const p=document.createElement('p'); p.textContent=t; logBox.prepend(p); };
 
-function updateLog(message) {
-    const p = document.createElement('p');
-    p.textContent = message;
-    discussionLog.prepend(p);
-}
+  // --- .lamp 制御（CSS: .lamp{opacity:0}, .lamp.is-lit{opacity:1}）:contentReference[oaicite:8]{index=8}
+  const lampsAll     = Array.from(document.querySelectorAll('.lamp'));
+  const lampsDefault = Array.from(document.querySelectorAll('.lamp.default-on'));
+  const lightAll     = (on)=> lampsAll.forEach(el=> el.classList.toggle('is-lit', !!on));       // :contentReference[oaicite:9]{index=9}
+  const lightDefaults= ()=> lampsDefault.forEach(el=> el.classList.add('is-lit'));
 
-function updateDiscussion(opinion) {
-    const p = document.createElement('p');
-    p.innerHTML = `<strong>${opinion.name}:</strong> ${opinion.text}`;
-    discussionLog.prepend(p);
-}
-
-function updateVote(vote) {
-    const box = magiBoxes[vote.name];
-    if (vote.vote === '可決') {
-        box.classList.remove('rejected-bg');
-    } else {
-        box.classList.add('rejected-bg');
-    }
-}
-
-function resetLogAndVotes() {
-    discussionLog.innerHTML = '';
-    Object.values(magiBoxes).forEach(box => {
-        box.classList.remove('rejected-bg');
+  // --- 4灯の表示（＋親グリッドの点灯が重要）
+  function showResult(which) {
+    const keys = ['adjusting','deliberating','approved','rejected'];
+    let anyOn = false;
+    keys.forEach(k=>{
+      const el = result[k]; if(!el) return;
+      if (which === 'all')        { el.style.display = 'flex'; anyOn = true; return; }
+      if (which === 'none')       { el.style.display = 'none'; return; }
+      const on = (k === which);   el.style.display = on ? 'flex' : 'none'; if (on) anyOn = true;
     });
-}
+    if (resultGrid) resultGrid.classList.toggle('is-lit', anyOn); // 親も点灯
+  }
 
-// --- イベントリスナー ---
-startButton.addEventListener('click', async () => {
-    const agenda = agendaInput.value.trim();
-    if (!agenda) {
-        alert('審議する議題を入力してください。');
-        return;
-    }
-    
-    // UIを審議開始状態に設定
-    startButton.disabled = true;
-    infoMode.textContent = 'RUN';
-    setResultDisplay('deliberating');
+  // --- ヘッダ
+  const setHeadersBoth    = (t)=>{ if(headers.left) headers.left.textContent=t; if(headers.right) headers.right.textContent=t; };
+  const setHeadersDefault = ()=>{ if(headers.left) headers.left.textContent='提訴'; if(headers.right) headers.right.textContent='決議'; };
 
-    try {
-        await fetch('http://localhost:3000/deliberate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ agenda }),
-        });
-    } catch (error) {
-        console.error('Error starting deliberation:', error);
-        startButton.disabled = false;
-        infoMode.textContent = 'STBY';
-        setResultDisplay('hidden');
-    }
-});
+  // --- 発話中点滅（可視化のため .is-lit も付与）
+  const clearTalking = ()=> Object.values(panel).forEach(el=> el && el.classList.remove('talking'));
+  const setTalking = (ids=[])=>{
+    clearTalking();
+    ids.forEach(id=>{
+      if (/MELCHIOR-1/i.test(id) && panel.MELCHIOR){ panel.MELCHIOR.classList.add('is-lit','talking'); }
+      if (/(BALTHAZAR-2|BALTAZAR-2)/i.test(id) && panel.BALTHAZAR){ panel.BALTHAZAR.classList.add('is-lit','talking'); }
+      if (/CASPER-3/i.test(id) && panel.CASPER){ panel.CASPER.classList.add('is-lit','talking'); }
+    });
+  };
+  // .talking のアニメ定義は CSS 側（0.1s / steps(1,end)）。:contentReference[oaicite:10]{index=10} :contentReference[oaicite:11]{index=11}
 
-// コマンド監視用のリスナー
-agendaInput.addEventListener('input', (e) => {
-    const command = e.target.value.trim();
-    const headerLeft = document.getElementById('header-left');
-    const headerRight = document.getElementById('header-right');
+  // --- 否決したMAGIを赤に（可決で解除）
+  const rejectedOn = new Set();
+  function setRejected(name, on){
+    const map = { 'MELCHIOR-1': panel.MELCHIOR, 'BALTHAZAR-2': panel.BALTHAZAR, 'BALTAZAR-2': panel.BALTHAZAR, 'CASPER-3': panel.CASPER };
+    const el = map[name]; if(!el) return;
+    if (on){ el.classList.add('rejected-bg','is-lit'); rejectedOn.add(name); }
+    else   { el.classList.remove('rejected-bg');        rejectedOn.delete(name); }
+  }
+  function clearRejected(){ [...rejectedOn].forEach(n=>setRejected(n,false)); }
 
-    startButton.disabled = false;
-    headerLeft.textContent = '提訴';
-    headerRight.textContent = '決議';
+  // --- 起動アニメ（全点灯→全消灯→defaultのみ再点灯）
+  function startupAnimation(){
+    lightAll(true);
+    setTalking(['MELCHIOR-1','BALTHAZAR-2','CASPER-3']);
+    setTimeout(()=>{ clearTalking(); lightAll(false); lightDefaults(); }, 600);
+  }
 
-    if (command === '/maintenance') {
-        headerLeft.textContent = '定期検診';
-        headerRight.textContent = '定期検診';
-        setResultDisplay('adjusting');
-        startButton.disabled = true;
-    } else if (command === '/debug') {
-        headerLeft.textContent = '開発診断';
-        headerRight.textContent = '開発診断';
-        setResultDisplay('debug');
-        startButton.disabled = true;
-    } else if (command === '/exit') {
-        setResultDisplay('hidden');
-    }
+  // --- 新規審議開始（開始時は「審議中」を点灯）
+  function resetForNewRun(){
+    setHeadersDefault();
+    clearTalking(); clearRejected();
+    showResult('deliberating');     // ★ ここで審議中を点灯
+  }
+
+  // --- 入力/ボタン
+  const agendaInput = $('agenda-input');
+  const startBtn    = $('start-button');
+  async function startDeliberation(){
+    const text = (agendaInput?.value || '').trim();
+
+    if (text === '/maintenance'){ setHeadersBoth('定期診断'); clearTalking(); clearRejected(); showResult('adjusting'); return; }
+    if (text === '/debug')      { setHeadersBoth('開発中');   clearTalking(); clearRejected(); showResult('all');        return; }
+
+    resetForNewRun();  // ★ 先に審議中を点灯
+    try{
+      const res = await fetch('/deliberate',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({agenda:text}) });
+      if (!res.ok && res.status !== 202) log(`ERROR HTTP ${res.status}`); else log('Deliberation started.');
+    }catch(e){ log(`ERROR ${e.message}`); }
+  }
+  startBtn?.addEventListener('click', startDeliberation);
+  agendaInput?.addEventListener('keydown', e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ startDeliberation(); e.preventDefault(); } });
+
+  // --- WebSocket受信
+  if (socket){
+    socket.addEventListener('message', ev=>{
+      try{
+        const {type, payload} = JSON.parse(ev.data);
+        switch(type){
+          case 'status':           // { thinking: ['MELCHIOR-1', ...] }
+            if (payload?.thinking) setTalking(payload.thinking);
+            break;
+          case 'clear':            // ★ サーバ初期化時も「審議中」を維持
+            setHeadersDefault(); clearTalking(); clearRejected(); showResult('deliberating');
+            break;
+          case 'discussion':       // { name, text }
+            if (payload?.name){ setTalking([payload.name]); setTimeout(clearTalking, 200); }
+            if (payload?.text) log(`${payload.name}: ${payload.text}`);
+            break;
+          case 'vote':             // { name, vote }
+            if (payload?.name && payload?.vote){
+              setRejected(payload.name, payload.vote === '否決');   // 否決を投じた面を赤化
+              log(`VOTE ${payload.name}: ${payload.vote}`);
+            }
+            break;
+          case 'final_decision':   // '可決' | '否決'
+            if (payload === '可決')      showResult('approved');
+            else if (payload === '否決') showResult('rejected');
+            else                         showResult('none');
+            clearTalking();
+            break;
+          case 'log':
+            if (payload) log(String(payload));
+            break;
+        }
+      }catch{ log(String(ev.data)); }
+    });
+  }
+
+  // 初期可視化＋起動アニメ
+  lightDefaults();
+  startupAnimation();
 });
