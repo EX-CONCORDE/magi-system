@@ -1,17 +1,25 @@
 /* ゴシック体と明朝体の両方を読み込み */
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700&display=swap');
 
 body {
     background-color: #000;
     color: #FFA500;
-    font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
+    font-family: 'Orbitron', 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
     overflow: hidden;
     margin: 0;
     padding: 15px;
     border: 3px solid #FFA500;
     box-sizing: border-box;
     height: 100vh;
+}
+
+.lamp {
+    opacity: 0;
+    transition: opacity 0.2s ease-in-out;
+}
+.lamp.is-lit {
+    opacity: 1;
 }
 
 .font-mincho {
@@ -43,14 +51,13 @@ body {
     margin: 10px 0;
 }
 
-/* 左パネル・右パネル */
 .left-panel, .right-panel {
     width: 25%;
     display: flex;
     flex-direction: column;
 }
 
-.info-box, .log-box-container, .agenda-container, .result-box {
+.info-box, .log-box-container, .agenda-container, .result-grid {
     margin-top: 15px;
 }
 .left-panel .info-box, .right-panel .status-box {
@@ -95,9 +102,7 @@ body {
     width: 50%;
     position: relative;
     display: grid;
-    grid-template-areas:
-        "balthazar balthazar"
-        "casper melchior";
+    grid-template-areas: "balthazar balthazar" "casper melchior";
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto auto;
     gap: 50px 80px;
@@ -108,7 +113,7 @@ body {
 .magi-box {
     background-color: #00AEEF;
     border: 3px solid #7DF9FF;
-    transition: background-color 0.25s, border-color 0.25s;
+    transition: background-color 0.25s, border-color 0.25s, opacity 0.5s ease-in-out;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -151,8 +156,9 @@ body {
     border-color: #FF5555;
 }
 
-.magi-name-display {
+.magi-title {
     font-size: 1.2em;
+    font-weight: bold;
     color: #000;
     text-shadow: 0 0 3px #FFF;
     text-align: center;
@@ -181,46 +187,33 @@ body {
 .status-box {
     border: 3px solid; text-align: center; padding: 10px;
     box-sizing: border-box; font-size: 1.8em; font-weight: bold;
-    letter-spacing: 3px; transition: color 0.5s, border-color 0.5s;
+    letter-spacing: 3px;
 }
 .status-box.protected { color: #00FF00; border-color: #00FF00; }
 
-/* ★★★ ここから結果表示エリアのスタイルを全面的に変更 ★★★ */
-.result-box {
-    border-width: 4px;
+.result-grid {
+    flex-grow: 1;
+    display: grid;
+    grid-template-rows: 1fr 1fr 1fr 1fr;
+    gap: 10px;
+}
+
+.result-item {
+    border-width: 3px;
     border-style: double;
-    flex-grow: 1; 
     display: flex;
     justify-content: center;
     align-items: center;
-    transition: opacity 0.3s, color 0.3s, border-color 0.3s;
-}
-.result-box.hidden {
-    display: none;
-}
-.result-text {
-    display: none; /* 初期状態ではすべてのテキストを非表示 */
-    font-size: 4em;
+    font-size: 1.2em;
     font-weight: bold;
+    display: none; /* ★ JSで制御するため、デフォルトは非表示 */
 }
 
-/* 状態クラスに応じて表示するテキストと色を決定 */
-.result-box.adjusting { border-color: yellow; color: yellow; }
-.result-box.adjusting #result-adjusting { display: block; }
-
-.result-box.deliberating {
-    border-color: orange;
-    color: orange;
-    animation: slow-blink 2s infinite;
-}
-.result-box.deliberating #result-deliberating { display: block; }
-
-.result-box.approved { border-color: #00AEEF; color: #00AEEF; }
-.result-box.approved #result-approved { display: block; font-size: 5em; }
-
-.result-box.rejected { border-color: #C00000; color: #C00000; }
-.result-box.rejected #result-rejected { display: block; font-size: 5em; }
-
+/* ★ 状態ごとの色指定のみを行う */
+#result-adjusting { color: yellow; border-color: yellow; }
+#result-deliberating { color: orange; border-color: orange; animation: slow-blink 2s infinite; }
+#result-approved { color: #00AEEF; border-color: #00AEEF; }
+#result-rejected { color: #C00000; border-color: #C00000; }
 
 @keyframes slow-blink {
     0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; }
@@ -231,7 +224,7 @@ body {
     background-color: #FFA500; height: 8px;
     width: 135%; bottom: -40px;
     left: 50%; transform: translateX(-50%);
-    z-index: -1;
+    z-index: 0;
 }
 
 .connector-line {

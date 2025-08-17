@@ -8,54 +8,54 @@
 <body>
     <div class="container">
         <div class="left-panel">
-            <div class="header-text font-mincho">提訴</div>
-            <div class="lines"></div>
-            <div class="info-box">
+            <div id="header-left" class="header-text font-mincho lamp default-on">提訴</div>
+            <div class="lines lamp default-on"></div>
+            <div class="info-box lamp default-on">
                 <p>CODE: <span id="info-code">672</span></p>
                 <p>FILE: <span id="info-file">MAGI_SYS</span></p>
                 <p>EXTENTION: <span id="info-ext">4096</span></p>
                 <p>EX_MODE: <span id="info-mode">STBY</span></p>
-                <p>PRIORITY: <span id="info-priority">A</span></p>
+                <p>PRIORITY: <span id="info-priority">S+</span></p>
             </div>
-            <div class="log-box-container">
+            <div class="log-box-container lamp default-on">
                 <div class="log-box-header">SYSTEM LOG / DEBUG</div>
                 <div id="discussion-log" class="log-box">
                     <p>SYSTEM STANDBY. 議題を入力してください。</p>
                 </div>
             </div>
-            <div class="agenda-container">
+            <div class="agenda-container lamp default-on">
                  <textarea id="agenda-input" placeholder="ここに審議する議題を入力..."></textarea>
                  <button id="start-button">承認プロセス開始</button>
             </div>
         </div>
 
         <div class="center-panel">
-            <div class="connector-line line-br"></div>
-            <div class="connector-line line-bl"></div>
-            <div class="magi-box balthazar" id="BALTHAZAR-2">
-                <div class="magi-name-display" style="font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif !important; font-weight: bold !important;">BALTHAZAR-2</div>
-                </div>
-            <div class="magi-box casper" id="CASPER-3">
-                <div class="magi-name-display" style="font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif !important; font-weight: bold !important;">CASPER-3</div>
+            <div class="connector-line line-br lamp default-on"></div>
+            <div class="connector-line line-bl lamp default-on"></div>
+            <div class="magi-box balthazar lamp default-on" id="BALT AZAR-2">
+                <div class="magi-title">BALTHAZAR-2</div>
             </div>
-            <div class="magi-box melchior" id="MELCHIOR-1">
-                <div class="magi-name-display" style="font-family: Arial, 'Helvetica Neue', Helvetica, 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif !important; font-weight: bold !important;">MELCHIOR-1</div>
+            <div class="magi-box casper lamp default-on" id="CASPER-3">
+                <div class="magi-title">CASPER-3</div>
             </div>
-            <div class="magi-core font-mincho">
+            <div class="magi-box melchior lamp default-on" id="MELCHIOR-1">
+                <div class="magi-title">MELCHIOR-1</div>
+            </div>
+            <div class="magi-core font-mincho lamp default-on">
                 MAGI・01
-                <div class="core-subtitle">PROTOTYPE</div>
+                <div class="core-subtitle">ORIGINAL</div>
             </div>
         </div>
 
         <div class="right-panel">
-            <div class="header-text font-mincho">決議</div>
-            <div class="lines"></div>
-            <div class="status-box protected">PROTECTED</div>
-            <div class="result-box hidden">
-                <div id="result-adjusting" class="result-text font-mincho">調整中</div>
-                <div id="result-deliberating" class="result-text font-mincho">審議中</div>
-                <div id="result-approved" class="result-text font-mincho">可決</div>
-                <div id="result-rejected" class="result-text font-mincho">否決</div>
+            <div id="header-right" class="header-text font-mincho lamp default-on">決議</div>
+            <div class="lines lamp default-on"></div>
+            <div class="status-box protected lamp default-on">PROTECTED</div>
+            <div class="result-grid lamp">
+                <div id="result-adjusting" class="result-item font-mincho">調整中</div>
+                <div id="result-deliberating" class="result-item font-mincho">審議中</div>
+                <div id="result-approved" class="result-item font-mincho">可決</div>
+                <div id="result-rejected" class="result-item font-mincho">否決</div>
             </div>
         </div>
     </div>

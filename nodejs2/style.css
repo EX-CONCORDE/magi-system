@@ -1,0 +1,246 @@
+/* ゴシック体と明朝体の両方を読み込み */
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@700&display=swap');
+
+body {
+    background-color: #000;
+    color: #FFA500;
+    font-family: 'Orbitron', 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
+    overflow: hidden;
+    margin: 0;
+    padding: 15px;
+    border: 3px solid #FFA500;
+    box-sizing: border-box;
+    height: 100vh;
+}
+
+.lamp {
+    opacity: 0;
+    transition: opacity 0.2s ease-in-out;
+}
+.lamp.is-lit {
+    opacity: 1;
+}
+
+.font-mincho {
+    font-family: 'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+    font-weight: 700;
+}
+
+.container {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    height: 100%;
+}
+
+.header-text {
+    font-size: 2.5em;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-align: center;
+}
+.header-text.font-mincho {
+    transform: scale(1.2, 0.9);
+}
+
+.lines {
+    border-top: 3px solid #00FF00;
+    border-bottom: 3px solid #00FF00;
+    height: 6px;
+    margin: 10px 0;
+}
+
+.left-panel, .right-panel {
+    width: 25%;
+    display: flex;
+    flex-direction: column;
+}
+
+.info-box, .log-box-container, .agenda-container, .result-grid {
+    margin-top: 15px;
+}
+.left-panel .info-box, .right-panel .status-box {
+    margin-top: 0;
+}
+.info-box {
+    border: 2px solid #00FF00;
+    padding: 10px;
+    font-size: 1em;
+    line-height: 1.5;
+}
+
+.log-box-container {
+    border: 2px solid #FFA500; flex-grow: 1; display: flex;
+    flex-direction: column; min-height: 0;
+}
+.log-box-header {
+    padding: 5px 10px; background-color: #FFA500;
+    color: #000; font-weight: bold;
+}
+.log-box {
+    padding: 10px; flex-grow: 1; font-size: 0.9em;
+    color: #00FF00; overflow-y: auto; background-color: #080808;
+}
+.log-box p { margin: 0 0 8px 0; word-wrap: break-word; }
+
+.agenda-container { display: flex; flex-direction: column; }
+#agenda-input {
+    width: 100%; height: 60px; background-color: #111;
+    border: 2px solid #00FF00; color: #00FF00;
+    font-family: 'Meiryo', sans-serif; font-size: 1em;
+    padding: 5px; box-sizing: border-box; resize: none;
+}
+#start-button {
+    background-color: #00FF00; color: #000; border: none;
+    padding: 10px; font-size: 1.2em; font-family: inherit;
+    cursor: pointer; margin-top: 10px; font-weight: bold;
+}
+#start-button:disabled { background-color: #555; color: #888; cursor: not-allowed; }
+
+.center-panel {
+    width: 50%;
+    position: relative;
+    display: grid;
+    grid-template-areas: "balthazar balthazar" "casper melchior";
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 50px 80px;
+    align-content: center;
+    justify-items: center;
+}
+
+.magi-box {
+    background-color: #00AEEF;
+    border: 3px solid #7DF9FF;
+    transition: background-color 0.25s, border-color 0.25s, opacity 0.5s ease-in-out;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 140px;
+    position: relative;
+    z-index: 1;
+}
+
+.balthazar { 
+    grid-area: balthazar; 
+    clip-path: polygon(0 0, 100% 0, 100% 80%, 70% 100%, 30% 100%, 0 80%);
+    width: 33.33%;
+    justify-self: center;
+}
+.casper { 
+    grid-area: casper; 
+    clip-path: polygon(0 0, 60% 0, 100% 30%, 100% 100%, 0% 100%);
+    width: 80%;
+}
+.melchior { 
+    grid-area: melchior; 
+    clip-path: polygon(40% 0, 100% 0, 100% 100%, 0 100%, 0 30%);
+    width: 80%;
+}
+
+@keyframes thinking-blink {
+    0% { background-color: #005F7F; }
+    50% { background-color: #00AEEF; }
+    100% { background-color: #005F7F; }
+}
+.magi-box.thinking {
+    animation: thinking-blink 0.5s infinite;
+}
+
+.magi-box.rejected-bg {
+    background-color: #C00000;
+    border-color: #FF5555;
+}
+
+.magi-title {
+    font-size: 1.2em;
+    font-weight: bold;
+    color: #000;
+    text-shadow: 0 0 3px #FFF;
+    text-align: center;
+}
+
+.magi-core {
+    position: absolute;
+    top: 55%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    font-size: 1.2em;
+    font-weight: bold;
+    z-index: 1;
+}
+.core-subtitle {
+    font-size: 0.7em;
+    font-weight: normal;
+}
+
+
+/* 右パネル */
+.status-box {
+    border: 3px solid; text-align: center; padding: 10px;
+    box-sizing: border-box; font-size: 1.8em; font-weight: bold;
+    letter-spacing: 3px;
+}
+.status-box.protected { color: #00FF00; border-color: #00FF00; }
+
+.result-grid {
+    flex-grow: 1;
+    display: grid;
+    grid-template-rows: 1fr 1fr 1fr 1fr;
+    gap: 10px;
+}
+
+.result-item {
+    border-width: 3px;
+    border-style: double;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 1.2em;
+    font-weight: bold;
+    display: none; /* ★ JSで制御するため、デフォルトは非表示 */
+}
+
+/* ★ 状態ごとの色指定のみを行う */
+#result-adjusting { color: yellow; border-color: yellow; }
+#result-deliberating { color: orange; border-color: orange; animation: slow-blink 2s infinite; }
+#result-approved { color: #00AEEF; border-color: #00AEEF; }
+#result-rejected { color: #C00000; border-color: #C00000; }
+
+@keyframes slow-blink {
+    0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; }
+}
+
+.magi-core::before {
+    content: ''; display: block; position: absolute;
+    background-color: #FFA500; height: 8px;
+    width: 135%; bottom: -40px;
+    left: 50%; transform: translateX(-50%);
+    z-index: 0;
+}
+
+.connector-line {
+    position: absolute;
+    background-color: #FFA500;
+    height: 8px;
+    width: 130px;
+    z-index: 0;
+}
+.line-br {
+    top: 42%; left: 60%;
+    transform: rotate(58deg);
+    transform-origin: top left;
+}
+.line-bl {
+    top: 42%; right: 60%;
+    transform: rotate(-58deg);
+    transform-origin: top right;
+}
