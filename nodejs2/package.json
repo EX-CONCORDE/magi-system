@@ -1,19 +1,20 @@
 {
-  "name": "magi-debate",
-  "version": "1.0.0",
-  "description": "Three-persona debate with Gemini API (Melchior/Balthazar/Casper) over SSE",
-  "main": "server.js",
+  "name": "magi-debate-lite",
+  "version": "1.2.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "start:electron": "node server.js --with-electron",
+    "dev": "NODE_ENV=development node server.js --with-electron",
+    "prune": "npm prune --production"
   },
   "dependencies": {
-    "@google/genai": "^0.7.0",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
-    "express-rate-limit": "^7.4.0",
-    "morgan": "^1.10.0",
-    "nanoid": "^5.0.7"
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^31.2.1"
   }
 }
