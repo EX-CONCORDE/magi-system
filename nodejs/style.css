@@ -1,6 +1,7 @@
 /* ===== Fonts ===== */
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Gothic&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;700&display=swap');
 
 :root{
   --orange:#FFA500;
@@ -9,6 +10,7 @@
   --magi-blue-border:#7DF9FF;
   --magi-red:#C00000;
   --magi-red-border:#FF5555;
+  --mincho:'Shippori Mincho','Yu Mincho','Hiragino Mincho ProN','MS PMincho','MS Mincho',serif;
 }
 
 *{box-sizing:border-box}
@@ -18,16 +20,13 @@ body{
   background:#000;
   color:var(--orange);
   font-family:'Noto Sans Gothic','Meiryo','Hiragino Kaku Gothic ProN',sans-serif;
-  overflow:hidden;
-  margin:0;
-  padding:15px;
-  border:3px solid var(--orange);
-  height:100vh;
+  overflow:hidden;margin:0;padding:15px;border:3px solid var(--orange);height:100vh;
 }
 
 /* ランプ共通 */
 .lamp{opacity:0;transition:opacity .2s ease-in-out;}
 .lamp.is-lit,.lamp--on{opacity:1}
+.lamp.default-on{opacity:1}
 
 /* 見出し・ライン */
 .header-text{font-size:2.5em;font-weight:bold;letter-spacing:2px;text-align:center}
@@ -36,11 +35,13 @@ body{
 
 /* 3カラム */
 .container{display:flex;justify-content:space-between;gap:20px;height:100%}
-.left-panel,.right-panel{width:25%;display:flex;flex-direction:column}
-.center-panel{width:50%;position:relative;display:grid;grid-template-areas:
-"balthazar balthazar"
-"casper    melchior";grid-template-columns:1fr 1fr;grid-template-rows:auto auto;
-gap:50px 80px;align-content:center;justify-items:center}
+.left-panel,.right-panel{width:25%;display:flex;flex-direction:column;min-height:0;}
+.center-panel{
+  width:50%;position:relative;display:grid;
+  grid-template-areas:"balthazar balthazar" "casper melchior";
+  grid-template-columns:1fr 1fr;grid-template-rows:auto auto;
+  gap:50px 80px;align-content:center;justify-items:center;
+}
 
 /* 情報・ログ・入力 */
 .info-box,.log-box-container,.agenda-container,.result-grid{margin-top:15px}
@@ -57,10 +58,8 @@ gap:50px 80px;align-content:center;justify-items:center}
 
 /* ===== MAGI 台形 ===== */
 .magi-box{
-  /* 変数で塗りと枠を管理（点滅ON側の色） */
   --fill:   var(--magi-blue);
   --border: var(--magi-blue-border);
-
   background-color: var(--fill);
   border:3px solid var(--border);
   transition:background-color .25s,border-color .25s,opacity .5s ease-in-out;
@@ -71,42 +70,47 @@ gap:50px 80px;align-content:center;justify-items:center}
 .casper{grid-area:casper;clip-path:polygon(0 0,60% 0,100% 30%,100% 100%,0% 100%);width:80%}
 .melchior{grid-area:melchior;clip-path:polygon(40% 0,100% 0,100% 100%,0 100%,0 30%);width:80%}
 
-/* 否決になった MAGI（ON側の色変数だけ赤に） */
-.magi-box.rejected{
-  --fill:   var(--magi-red);
-  --border: var(--magi-red-border);
-}
+/* 否決になった MAGI（ON側の色を赤に） */
+.magi-box.rejected{ --fill:var(--magi-red); --border:var(--magi-red-border); }
 
-/* MAGI タイトル／中央 MAGI 文字は前面 */
+/* MAGI タイトル／中央 MAGI 文字 */
 .magi-title{font-size:1.2em;font-weight:bold;color:#000;text-shadow:0 0 3px #FFF;text-align:center;position:relative;z-index:2}
 .magi-core{position:absolute;top:55%;left:50%;transform:translate(-50%,-50%);
-display:flex;flex-direction:column;justify-content:center;align-items:center;font-size:1.2em;font-weight:bold;z-index:2}
+  display:flex;flex-direction:column;justify-content:center;align-items:center;font-size:1.2em;font-weight:bold;z-index:2}
 .core-subtitle{font-size:.7em;font-weight:normal}
 
-/* 中央“MAGI”下のオレンジ線と配線（ここは点滅しない） */
-.magi-core::before{content:'';display:block;position:absolute;background:var(--orange);height:8px;width:175%;bottom:-40px;left:50%;transform:translateX(-50%);z-index:1}
+/* 中央“MAGI”下のオレンジ線と配線（固定） */
+.magi-core::before{content:'';display:block;position:absolute;background:var(--orange);height:8px;width:140%;bottom:-40px;left:50%;transform:translateX(-50%);z-index:1}
 .connector-line{position:absolute;background:var(--orange);height:8px;width:130px;z-index:0}
 .line-br{top:42%;left:60%;transform:rotate(58deg);transform-origin:top left}
 .line-bl{top:42%;right:60%;transform:rotate(-58deg);transform-origin:top right}
 
-/* ===== 右パネル ===== */
+/* ===== 右パネル（席取り固定） ===== */
 .status-box{border:3px solid;text-align:center;padding:10px;font-size:1.8em;font-weight:bold;letter-spacing:3px}
 .status-box.protected{color:var(--green);border-color:var(--green)}
-.result-grid{flex-grow:1;display:flex;flex-direction:column;gap:10px}
+.result-grid{
+  flex:1 1 0; min-height:240px;
+  display:flex; flex-direction:column; gap:10px;
+  position:relative; z-index:2;
+}
 
-/* 並び順固定（調整中→審議中→可決→否決） */
+/* 並び順固定 */
 #result-adjusting{order:1}
 #result-deliberating{order:2}
 #result-approved{order:3}
 #result-rejected{order:4}
 
-/* 個別ボックス：初期は非表示。JS が .lamp--on を付けたものだけ表示 */
+/* ▼ 全枠は常に display:flex（席取り）。消灯＝透明・不可視、点灯＝不透明 */
 .result-item{
   border-width:3px;border-style:double;
-  display:none;justify-content:center;align-items:center;
+  display:flex;               /* ← 常に表示(席取り) */
+  justify-content:center;align-items:center;
   font-size:3em;font-weight:bold;padding:14px 0;
+  opacity:0; visibility:hidden; transition:opacity .2s linear;
 }
-.result-item.lamp--on{display:flex !important}
+.result-item.lamp--on{
+  opacity:1; visibility:visible;
+}
 
 /* 色 */
 #result-adjusting{color:yellow;border-color:yellow}
@@ -114,13 +118,16 @@ display:flex;flex-direction:column;justify-content:center;align-items:center;fon
 #result-approved{color:var(--magi-blue);border-color:var(--magi-blue)}
 #result-rejected{color:var(--magi-red);border-color:var(--magi-red)}
 
-/* ===== 点滅（塗り＆枠：色⇄黒、0.05s間隔） ===== */
-/* 0〜49% はON側の色（var(--fill), var(--border)）、50〜100% は黒 */
+/* ===== MAGI 点滅（塗り＆枠：色⇄黒、0.05s間隔） ===== */
 @keyframes magi-fill-blink{
   0%,49%   { background-color: var(--fill);   border-color: var(--border); }
   50%,100% { background-color: #000;          border-color: #000; }
 }
-/* .talking が付いている間だけ、0.05s ON / 0.05s OFF（周期0.1s） */
-.magi-box.talking{
-  animation: magi-fill-blink .1s steps(1,end) infinite;
+.magi-box.talking{animation: magi-fill-blink .1s steps(1,end) infinite;}
+
+/* ===== 明朝体（指定部分のみ） ===== */
+#header-left,#header-right,
+#result-adjusting,#result-deliberating,#result-approved,#result-rejected,
+.magi-core,.magi-core .core-subtitle{
+  font-family:var(--mincho); font-weight:700; letter-spacing:.02em;
 }
