@@ -1,147 +1,219 @@
-// renderer.js — UIは不変。clear時の審議中維持・点滅の可視化・4灯の実体ID制御を修正
+// renderer.js — UI不変。thinking とログ文で対象を特定し、0.25s ON/OFF の離散点滅。
+
 document.addEventListener('DOMContentLoaded', () => {
-  // --- WebSocket ---
   const WS_URL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + (location.host || 'localhost:3000');
   let socket; try { socket = new WebSocket(WS_URL); } catch (e) { console.error(e); }
-  // message でデータを受け取ります。:contentReference[oaicite:7]{index=7}
 
-  const $ = (id) => document.getElementById(id);
+  const $  = (id) => document.getElementById(id);
+  const on = (el, type, fn) => el && el.addEventListener(type, fn);
 
-  // --- MAGI（BALTHAZARはH抜けにフォールバック）
+  // --- MAGI（綴りブレにも対応） ---
   const panel = {
     MELCHIOR: $('MELCHIOR-1'),
-    BALTHAZAR: $('BALTHAZAR-2') || $('BALTAZAR-2'),
-    CASPER:   $('CASPER-3'),
+    BALTHAZAR: $('BALTHAZAR-2') || $('BALTAZAR-2') || $('BALTHAZER-2'),
+    CASPER: $('CASPER-3'),
   };
+  const ALL_IDS = ['MELCHIOR-1','BALTHAZAR-2','CASPER-3'];
 
-  // --- 右パネル（実体）
+  // 常時点灯すべき .lamp.default-on を可視化
+  Array.from(document.querySelectorAll('.lamp.default-on')).forEach(el => el.classList.add('is-lit'));
+
+  // --- 右パネル ----
   const headers = { left: $('header-left'), right: $('header-right') };
-  const resultGrid = document.querySelector('.result-grid'); // これ自体が .lamp
+  const resultGrid = document.querySelector('.result-grid');
   const result = {
     adjusting:    $('result-adjusting'),
     deliberating: $('result-deliberating'),
     approved:     $('result-approved'),
     rejected:     $('result-rejected'),
   };
+  // 4行を常に確保（位置固定）
+  ['adjusting','deliberating','approved','rejected'].forEach(k => { const el = result[k]; if (el) el.style.display = 'flex'; });
 
-  // --- ログ
-  const logBox = $('discussion-log');
-  const log = (t)=>{ if(!logBox) return; const p=document.createElement('p'); p.textContent=t; logBox.prepend(p); };
-
-  // --- .lamp 制御（CSS: .lamp{opacity:0}, .lamp.is-lit{opacity:1}）:contentReference[oaicite:8]{index=8}
-  const lampsAll     = Array.from(document.querySelectorAll('.lamp'));
-  const lampsDefault = Array.from(document.querySelectorAll('.lamp.default-on'));
-  const lightAll     = (on)=> lampsAll.forEach(el=> el.classList.toggle('is-lit', !!on));       // :contentReference[oaicite:9]{index=9}
-  const lightDefaults= ()=> lampsDefault.forEach(el=> el.classList.add('is-lit'));
-
-  // --- 4灯の表示（＋親グリッドの点灯が重要）
   function showResult(which) {
     const keys = ['adjusting','deliberating','approved','rejected'];
     let anyOn = false;
-    keys.forEach(k=>{
-      const el = result[k]; if(!el) return;
-      if (which === 'all')        { el.style.display = 'flex'; anyOn = true; return; }
-      if (which === 'none')       { el.style.display = 'none'; return; }
-      const on = (k === which);   el.style.display = on ? 'flex' : 'none'; if (on) anyOn = true;
+    keys.forEach(k => {
+      const el = result[k]; if (!el) return;
+      const on = (which === 'all') ? true : (which === 'none' ? false : (k === which));
+      el.style.visibility = on ? 'visible' : 'hidden';
+      el.style.opacity    = on ? '1' : '0';
+      anyOn = anyOn || on;
     });
-    if (resultGrid) resultGrid.classList.toggle('is-lit', anyOn); // 親も点灯
+    if (resultGrid?.classList.contains('lamp')) {
+      resultGrid.classList.toggle('is-lit', anyOn);
+    }
   }
 
-  // --- ヘッダ
-  const setHeadersBoth    = (t)=>{ if(headers.left) headers.left.textContent=t; if(headers.right) headers.right.textContent=t; };
-  const setHeadersDefault = ()=>{ if(headers.left) headers.left.textContent='提訴'; if(headers.right) headers.right.textContent='決議'; };
+  // 見出し
+  const setHeadersBoth    = (t)=>{ if (headers.left) headers.left.textContent=t; if (headers.right) headers.right.textContent=t; };
+  const setHeadersDefault = ()=>{ if (headers.left) headers.left.textContent='提訴'; if (headers.right) headers.right.textContent='決議'; };
 
-  // --- 発話中点滅（可視化のため .is-lit も付与）
-  const clearTalking = ()=> Object.values(panel).forEach(el=> el && el.classList.remove('talking'));
-  const setTalking = (ids=[])=>{
-    clearTalking();
-    ids.forEach(id=>{
-      if (/MELCHIOR-1/i.test(id) && panel.MELCHIOR){ panel.MELCHIOR.classList.add('is-lit','talking'); }
-      if (/(BALTHAZAR-2|BALTAZAR-2)/i.test(id) && panel.BALTHAZAR){ panel.BALTHAZAR.classList.add('is-lit','talking'); }
-      if (/CASPER-3/i.test(id) && panel.CASPER){ panel.CASPER.classList.add('is-lit','talking'); }
-    });
+  // --- 点滅制御 -------------------------------------------------------------
+  const statusThinking = new Set(); // WSのthinking配列（在籍中は点滅維持）
+  const pulseSet = new Set();       // ログからのパルス（TTL付き）
+  const pulseTimers = new Map();    // id -> timeout
+
+  const toId = (nameOrId) => {
+    const s = String(nameOrId || '').toUpperCase();
+    if (/MELCHIOR/.test(s))   return 'MELCHIOR-1';
+    if (/CASPER/.test(s))     return 'CASPER-3';
+    if (/BALTHAZA?R|BALTHAZER/.test(s)) return panel.BALTHAZAR?.id || 'BALTHAZAR-2';
+    return null;
   };
-  // .talking のアニメ定義は CSS 側（0.1s / steps(1,end)）。:contentReference[oaicite:10]{index=10} :contentReference[oaicite:11]{index=11}
 
-  // --- 否決したMAGIを赤に（可決で解除）
-  const rejectedOn = new Set();
-  function setRejected(name, on){
-    const map = { 'MELCHIOR-1': panel.MELCHIOR, 'BALTHAZAR-2': panel.BALTHAZAR, 'BALTAZAR-2': panel.BALTHAZAR, 'CASPER-3': panel.CASPER };
-    const el = map[name]; if(!el) return;
-    if (on){ el.classList.add('rejected-bg','is-lit'); rejectedOn.add(name); }
-    else   { el.classList.remove('rejected-bg');        rejectedOn.delete(name); }
-  }
-  function clearRejected(){ [...rejectedOn].forEach(n=>setRejected(n,false)); }
+  const ensureVisible = (el) => { if (!el) return; const a = el.closest('.lamp'); el.classList.add('is-lit'); if (a) a.classList.add('is-lit'); };
+  const getEl = (id) => id==='MELCHIOR-1' ? panel.MELCHIOR : id==='CASPER-3' ? panel.CASPER : panel.BALTHAZAR;
 
-  // --- 起動アニメ（全点灯→全消灯→defaultのみ再点灯）
-  function startupAnimation(){
-    lightAll(true);
-    setTalking(['MELCHIOR-1','BALTHAZAR-2','CASPER-3']);
-    setTimeout(()=>{ clearTalking(); lightAll(false); lightDefaults(); }, 600);
+  function updateTalking() {
+    ALL_IDS.forEach(id => {
+      const el = getEl(id); if (!el) return;
+      const shouldBlink = statusThinking.has(id) || pulseSet.has(id);
+      if (shouldBlink) { ensureVisible(el); el.classList.add('talking'); }
+      else             { el.classList.remove('talking'); }
+    });
   }
 
-  // --- 新規審議開始（開始時は「審議中」を点灯）
+  function startPulse(id, ttlMs) {
+    if (!id) return;
+    pulseSet.add(id);
+    if (pulseTimers.has(id)) clearTimeout(pulseTimers.get(id));
+    pulseTimers.set(id, setTimeout(() => {
+      pulseSet.delete(id);
+      pulseTimers.delete(id);
+      updateTalking();
+    }, ttlMs));
+    updateTalking();
+  }
+
+  function startPulseMany(ids, ttlMs) {
+    ids.forEach(x => { const id = toId(x); if (id) startPulse(id, ttlMs); });
+  }
+
+  // ログ文から推定（日本語/英語どちらも）
+  function inferFromText(txt) {
+    if (!txt) return [];
+    const t = String(txt).toUpperCase();
+
+    // 全員が思考中
+    if (/(各人格|ALL).*(思考中|THINKING)/.test(t)) return ALL_IDS;
+
+    // 討論開始・初期意見陳述 → 全員パルス
+    if (/第\d+次.*(討論|ディスカッション)|初期意見陳述/.test(t)) return ALL_IDS;
+
+    // 個別の準備中/思考中/発言
+    const who = t.match(/(MELCHIOR[-・]1|BALTHAZA?R[-・]2|BALTHAZER[-・]2|CASPER[-・]3)/);
+    if (who && /(発言準備中|準備中|思考中|THINKING|PREPARING|発言|陳述)/.test(t)) return [toId(who[1])];
+
+    return [];
+  }
+  // -------------------------------------------------------------------------
+
+  // 否決の赤化
+  const rejectedSet = new Set();
+  function setRejected(name, on) {
+    const id = toId(name); if (!id) return;
+    const el = getEl(id); if (!el) return;
+    ensureVisible(el);
+    if (on){ el.classList.add('rejected-bg'); rejectedSet.add(id); }
+    else   { el.classList.remove('rejected-bg'); rejectedSet.delete(id); }
+  }
+  const clearRejected = () => { [...rejectedSet].forEach(id => setRejected(id,false)); };
+
+  // ログ出力
+  const logBox = $('discussion-log');
+  const log = (t)=>{ if (!logBox) return; const p=document.createElement('p'); p.textContent=t; logBox.prepend(p); };
+
+  // 起動パルス（見える状態で短く点滅）
+  function startupPulse(){ startPulseMany(ALL_IDS, 600); }
+
+  // 新規審議開始
   function resetForNewRun(){
     setHeadersDefault();
-    clearTalking(); clearRejected();
-    showResult('deliberating');     // ★ ここで審議中を点灯
+    statusThinking.clear(); pulseSet.clear();
+    pulseTimers.forEach(t => clearTimeout(t)); pulseTimers.clear();
+    updateTalking();
+    clearRejected();
+    showResult('deliberating'); // 2段目
   }
 
-  // --- 入力/ボタン
+  // 入力/ボタン
   const agendaInput = $('agenda-input');
   const startBtn    = $('start-button');
+  on(startBtn, 'click', startDeliberation);
+  on(agendaInput, 'keydown', e => { if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ startDeliberation(); e.preventDefault(); } });
+
   async function startDeliberation(){
     const text = (agendaInput?.value || '').trim();
+    if (text === '/maintenance'){ setHeadersBoth('定期診断'); resetForNewRun(); showResult('adjusting'); return; }
+    if (text === '/debug')      { setHeadersBoth('開発中');   resetForNewRun(); showResult('all');        return; }
 
-    if (text === '/maintenance'){ setHeadersBoth('定期診断'); clearTalking(); clearRejected(); showResult('adjusting'); return; }
-    if (text === '/debug')      { setHeadersBoth('開発中');   clearTalking(); clearRejected(); showResult('all');        return; }
-
-    resetForNewRun();  // ★ 先に審議中を点灯
+    resetForNewRun();
     try{
-      const res = await fetch('/deliberate',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({agenda:text}) });
+      const res = await fetch('/deliberate', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ agenda: text }) });
       if (!res.ok && res.status !== 202) log(`ERROR HTTP ${res.status}`); else log('Deliberation started.');
     }catch(e){ log(`ERROR ${e.message}`); }
   }
-  startBtn?.addEventListener('click', startDeliberation);
-  agendaInput?.addEventListener('keydown', e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ startDeliberation(); e.preventDefault(); } });
 
-  // --- WebSocket受信
-  if (socket){
-    socket.addEventListener('message', ev=>{
+  // WebSocket 受信
+  if (socket) {
+    on(socket, 'message', ev => {
       try{
-        const {type, payload} = JSON.parse(ev.data);
+        const { type, payload } = JSON.parse(ev.data);
         switch(type){
-          case 'status':           // { thinking: ['MELCHIOR-1', ...] }
-            if (payload?.thinking) setTalking(payload.thinking);
+          case 'status': { // 例: {"type":"status","payload":{"thinking":["MELCHIOR-1","BALTHAZAR-2","CASPER-3"]}}
+            statusThinking.clear();
+            (Array.isArray(payload?.thinking) ? payload.thinking : []).forEach(n=>{
+              const id = toId(n); if (id) statusThinking.add(id);
+            });
+            updateTalking(); // thinking にいる間は常時点滅
             break;
-          case 'clear':            // ★ サーバ初期化時も「審議中」を維持
-            setHeadersDefault(); clearTalking(); clearRejected(); showResult('deliberating');
+          }
+
+          case 'clear':
+            resetForNewRun();
             break;
-          case 'discussion':       // { name, text }
-            if (payload?.name){ setTalking([payload.name]); setTimeout(clearTalking, 200); }
-            if (payload?.text) log(`${payload.name}: ${payload.text}`);
+
+          case 'discussion': { // { name, text }
+            const txt = payload?.text || '';
+            const ids = inferFromText(txt);
+            if (ids.length) startPulseMany(ids, 1200);
+            else if (payload?.name) startPulse(toId(payload.name), 1200);
+            if (txt) log(`${payload.name || ''}: ${txt}`);
             break;
-          case 'vote':             // { name, vote }
-            if (payload?.name && payload?.vote){
-              setRejected(payload.name, payload.vote === '否決');   // 否決を投じた面を赤化
+          }
+
+          case 'vote': // { name, vote: '可決' | '否決' }
+            if (payload?.name && payload?.vote) {
+              setRejected(payload.name, payload.vote === '否決');
               log(`VOTE ${payload.name}: ${payload.vote}`);
             }
             break;
-          case 'final_decision':   // '可決' | '否決'
+
+          case 'final_decision':
+            statusThinking.clear(); pulseSet.clear();
+            pulseTimers.forEach(t => clearTimeout(t)); pulseTimers.clear();
+            updateTalking();
             if (payload === '可決')      showResult('approved');
             else if (payload === '否決') showResult('rejected');
             else                         showResult('none');
-            clearTalking();
             break;
-          case 'log':
-            if (payload) log(String(payload));
+
+          case 'log': {
+            if (payload) {
+              const ids = inferFromText(String(payload));
+              if (ids.length) startPulseMany(ids, 1200);
+              log(String(payload));
+            }
             break;
+          }
         }
-      }catch{ log(String(ev.data)); }
+      }catch{
+        log(String(ev.data));
+      }
     });
   }
 
-  // 初期可視化＋起動アニメ
-  lightDefaults();
-  startupAnimation();
+  // 初期化
+  startupPulse();
 });
