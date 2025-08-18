@@ -1,16 +1,20 @@
-/* renderer.js — 固定レイアウト点灯方式（opacity/visibility 制御） */
+/* renderer.js — 緊急停止対応版（UIは既存のまま） */
 (function () {
   'use strict';
 
   function safeQS(sel){ try{return document.querySelector(sel);}catch(_){return null;} }
   function byId(id){ try{return document.getElementById(id);}catch(_){return null;} }
 
+  // ====== グローバルUI参照 ======
+  const MAGI_IDS = ['MELCHIOR-1','BALTHAZAR-2','CASPER-3'];
+  let isRunning = false;
+  let readyTimer = null;
+
   function boot(){
     // 起動直後: default-on を点灯（真っ黒対策）
     document.querySelectorAll('.lamp.default-on').forEach(el=>el.classList.add('is-lit'));
 
     // MAGI
-    const MAGI_IDS = ['MELCHIOR-1','BALTHAZAR-2','CASPER-3'];
     const magi = {
       'MELCHIOR-1': byId('MELCHIOR-1'),
       'BALTHAZAR-2': byId('BALTHAZAR-2') || byId('BALTHAZER-2') || null,
@@ -27,9 +31,9 @@
     const resultGrid = safeQS('.right-panel .result-grid');
     function ensureResultGridLit(){
       if(!resultGrid) return;
-      resultGrid.classList.add('is-lit');      // 親が透明にならないよう常時点灯
-      resultGrid.style.opacity = '1';          // 二重保険
-      resultGrid.style.visibility = 'visible';
+      resultGrid.classList.add('is-lit');
+      resultGrid.style.opacity='1';
+      resultGrid.style.visibility='visible';
     }
     ensureResultGridLit();
 
@@ -43,58 +47,71 @@
     const logBox = safeQS('.log-box');
     function log(s){ if(!logBox) return; const p=document.createElement('p'); p.textContent=String(s); logBox.appendChild(p); logBox.scrollTop=logBox.scrollHeight; }
 
-    // ▼ display は常に flex。点灯＝lamp--on を付与、消灯＝外す（opacity/visibilityで制御）
-    function setElActive(el, on){
-      if(!el) return;
-      if(on){ el.classList.add('lamp--on'); }
-      else  { el.classList.remove('lamp--on'); }
-    }
-
-    // 右パネル状態
+    // 表示制御
+    function setElActive(el,on){ if(!el) return; el.classList.toggle('lamp--on', !!on); }
     function setPanelState(state){
       ensureResultGridLit();
-      const keys = ['adjusting','deliberating','approved','rejected'];
-      keys.forEach(k => setElActive(panel[k], false));
-      if(state === 'adjusting')      setElActive(panel.adjusting, true);
-      else if(state === 'deliberating') setElActive(panel.deliberating, true);
-      else if(state === 'approved')  setElActive(panel.approved, true);
-      else if(state === 'rejected')  setElActive(panel.rejected, true);
-      else if(state === 'all')       keys.forEach(k => setElActive(panel[k], true));
-      // 'off' は全消灯のまま（席取りは維持）
+      const keys=['adjusting','deliberating','approved','rejected'];
+      keys.forEach(k=>setElActive(panel[k],false));
+      if(state==='adjusting') setElActive(panel.adjusting,true);
+      else if(state==='deliberating') setElActive(panel.deliberating,true);
+      else if(state==='approved') setElActive(panel.approved,true);
+      else if(state==='rejected') setElActive(panel.rejected,true);
+      else if(state==='all') keys.forEach(k=>setElActive(panel[k],true));
     }
 
-    // MAGI 点滅（talking付与/除去）
-    function clearTalking(){ MAGI_IDS.forEach(id => magi[id]?.classList.remove('talking')); }
+    function clearTalking(){ MAGI_IDS.forEach(id=>{ const el = byId(id); el && el.classList.remove('talking'); }); }
     function setTalking(ids){
       const want = Object.create(null);
       (ids||[]).forEach(x => want[String(x).toUpperCase()] = true);
       MAGI_IDS.forEach(id=>{
-        const el=magi[id]; if(!el) return;
+        const el=byId(id); if(!el) return;
         const base=id.split('-')[0];
         const on = Object.keys(want).some(k => k.includes(base) || k.includes(id));
         el.classList.toggle('talking', on);
       });
     }
-
-    // 否決で赤化
-    function clearMagiVotes(){ MAGI_IDS.forEach(id=>magi[id]?.classList.remove('rejected')); }
+    function clearMagiVotes(){ MAGI_IDS.forEach(id=>byId(id)?.classList.remove('rejected')); }
     function markMagiVote(name,vote){
       let id=null, up=String(name||'').toUpperCase();
       if(up.includes('MELCHIOR')) id='MELCHIOR-1';
       else if(up.includes('BALTHAZAR')||up.includes('BALTHAZER')) id='BALTHAZAR-2';
       else if(up.includes('CASPER')) id='CASPER-3';
-      if(id && vote==='否決') magi[id]?.classList.add('rejected');
+      if(id && vote==='否決') byId(id)?.classList.add('rejected');
     }
 
-    // 入力/開始
+    // 入力/開始ボタン
     const agendaInput = byId('agenda-input');
     const startBtn    = byId('start-button');
+
+    function setButton(mode){
+      if(!startBtn) return;
+      if(mode==='stop'){ // 緊急停止モード
+        startBtn.textContent = '緊急停止';
+        startBtn.classList.add('btn-danger');
+        startBtn.disabled = false;
+      } else { // ready
+        startBtn.textContent = '承認プロセス開始';
+        startBtn.classList.remove('btn-danger');
+        startBtn.disabled = false;
+      }
+    }
+
+    function readyState(){
+      isRunning = false;
+      clearTimeout(readyTimer); readyTimer=null;
+      clearMagiVotes();
+      clearTalking();
+      setHeadersDefault();
+      setPanelState('off');
+      setButton('start');
+    }
 
     function resetForNewRun(){
       clearMagiVotes();
       clearTalking();
       setHeadersDefault();
-      setPanelState('deliberating'); // 必ず「審議中」を点灯して開始（席は固定）
+      setPanelState('deliberating');
     }
 
     function startDeliberation(){
@@ -102,27 +119,50 @@
       if(!agenda) return;
 
       if(agenda === '/maintenance'){
-        resetForNewRun(); setPanelState('adjusting'); setHeadersBoth('定期診断'); log('メンテナンス: 調整中を点灯'); return;
+        resetForNewRun(); setPanelState('adjusting'); setHeadersBoth('定期診断'); setButton('start'); log('メンテナンス: 調整中を点灯'); return;
       }
       if(agenda === '/debug'){
-        resetForNewRun(); setPanelState('all'); setHeadersBoth('開発中'); log('DEBUG: 全ランプ点灯'); return;
+        resetForNewRun(); setPanelState('all'); setHeadersBoth('開発中'); setButton('start'); log('DEBUG: 全ランプ点灯'); return;
       }
 
-      resetForNewRun();
+      // 通常開始
+      isRunning = true;
+      setButton('stop');       // ボタン→緊急停止
+      resetForNewRun();        // 「審議中」を点灯
       fetch('/deliberate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agenda})})
         .catch(e=>{ console.error(e); log('送信エラー: '+e.message); });
     }
 
+    async function emergencyStop(){
+      if(!isRunning) return;   // 二重押下防止
+      isRunning = false;
+      setHeadersBoth('緊急停止');
+      clearTalking();
+      setPanelState('off');
+      try { await fetch('/abort',{method:'POST'}); } catch(_) {}
+      // 3秒後にREADYへ復帰
+      startBtn.disabled = true;
+      readyTimer = setTimeout(()=>{ startBtn.disabled=false; readyState(); }, 3000);
+    }
+
+    // ボタンの振る舞い：実行中→緊急停止、未実行→開始
+    startBtn?.addEventListener('click', ()=>{ isRunning ? emergencyStop() : startDeliberation(); });
+
+    // 入力ショートカット（Ctrl/Cmd+Enter）
+    agendaInput?.addEventListener('keydown', e=>{
+      if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){
+        if(isRunning) emergencyStop(); else startDeliberation();
+        e.preventDefault();
+      }
+    });
+
+    // 入力中の /maintenance /debug 表示切替
     agendaInput?.addEventListener('input',()=>{
       const v=(agendaInput.value||'').trim();
       if(v==='/maintenance'){ setPanelState('adjusting'); setHeadersBoth('定期診断'); }
       else if(v==='/debug'){  setPanelState('all');       setHeadersBoth('開発中'); }
-      else { setHeadersDefault(); /* パネル状態は維持 */ }
+      else { setHeadersDefault(); }
     });
-    agendaInput?.addEventListener('keydown',e=>{
-      if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ startDeliberation(); e.preventDefault(); }
-    });
-    startBtn?.addEventListener('click', startDeliberation);
 
     // WebSocket
     const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
@@ -148,12 +188,16 @@
         if(payload==='可決') setPanelState('approved');
         else if(payload==='否決') setPanelState('rejected');
         else setPanelState('off');
+        // 決着後はボタンをREADYへ（任意）
+        isRunning = false;
+        setButton('start');
       }
     });
 
     // 初期状態
     setHeadersDefault();
-    setPanelState('off');  // 席は固定、全枠は透明
+    setPanelState('off');
+    setButton('start');
   }
 
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot);
