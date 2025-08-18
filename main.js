@@ -1,52 +1,47 @@
-// main.js — 安全な基本形（winのスコープ修正、DevTools起動、未処理Promise捕捉）
-
+// Electron main process
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
 
-let win; // ← 関数外に保持してガベージコレクションで落ちないようにする
+let win = null;
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1300,
+    width: 1280,
     height: 800,
-    show: true,                  // 必要なら初期非表示→ready-to-showでshow()に
+    backgroundColor: '#000000',
+    show: true, // すぐ表示（ready-to-show待ち不要なら true のまま）
     webPreferences: {
-      // 開発中はこのままでもOK。運用は contextIsolation: true + preload 推奨
-      nodeIntegration: true,
-      contextIsolation: false,
-      // preload: path.join(__dirname, 'preload.js'),
-    },
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      // 自動起動を止めるため devtools は許可のまま(=F12等で手動OK)。
+      // 完全に使わせたくない場合は false にしてください。
+      devTools: true
+    }
   });
 
-  // あなたのUIの読み込み先に合わせる（例：Express 3000番）
-  win.loadURL('http://localhost:3000');
+  const startURL = process.env.START_URL || 'http://localhost:3000';
+  win.loadURL(startURL);
 
-  // ★ここでwinに対して呼ぶ（スコープが正しいのでエラーにならない）
-  win.webContents.openDevTools({ mode: 'detach' }); // 好みで 'right', 'undocked' など
+  // ★ 自動で DevTools を開かない（従来の openDevTools() 呼び出しは削除）
+  // もし一時的に起動したい場合だけ、環境変数で明示的に有効化:
+  if (process.env.OPEN_DEVTOOLS === '1') {
+    win.webContents.openDevTools({ mode: 'detach' });
+  }
 
-  // ウィンドウが閉じられたら参照を破棄
   win.on('closed', () => {
     win = null;
   });
 }
 
-// Electronの初期化完了後にウィンドウを作る
-app.whenReady().then(createWindow).catch(err => {
-  console.error('app.whenReady() error:', err);
-});
+app.whenReady().then(createWindow);
 
-// すべてのウィンドウが閉じられたときの終了挙動
 app.on('window-all-closed', () => {
-  // macOSは一般にウィンドウが無くてもアプリ継続。Win/Linuxは終了
+  // macOS 以外は全ウィンドウが閉じたら終了
   if (process.platform !== 'darwin') app.quit();
 });
 
-// macOS: Dockアイコンから再アクティブ時にウィンドウが無ければ作る
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
-});
-
-// Nodeの未処理Promise拒否をログ化（デフォだと将来プロセス終了要因になり得る）
-process.on('unhandledRejection', (reason) => {
-  console.error('UNHANDLED REJECTION:', reason);
+  // macOS: Dock クリックで再生成
+  if (win === null) createWindow();
 });
