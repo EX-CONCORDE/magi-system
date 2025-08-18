@@ -1,273 +1,126 @@
-/* ゴシック体と明朝体の両方を読み込み */
+/* ===== Fonts ===== */
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Gothic&family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Gothic&display=swap');
 
-body {
-    background-color: #000;
-    color: #FFA500;
-    font-family: 'Noto Sans Gothic', 'Meiryo', 'Hiragino Kaku Gothic ProN', sans-serif;
-    overflow: hidden;
-    margin: 0;
-    padding: 15px;
-    border: 3px solid #FFA500;
-    box-sizing: border-box;
-    height: 100vh;
+:root{
+  --orange:#FFA500;
+  --green:#00FF00;
+  --magi-blue:#00AEEF;
+  --magi-blue-border:#7DF9FF;
+  --magi-red:#C00000;
+  --magi-red-border:#FF5555;
 }
 
-.lamp {
-    opacity: 0;
-    transition: opacity 0.2s ease-in-out;
-}
-.lamp.is-lit {
-    opacity: 1;
+*{box-sizing:border-box}
+
+/* 全体 */
+body{
+  background:#000;
+  color:var(--orange);
+  font-family:'Noto Sans Gothic','Meiryo','Hiragino Kaku Gothic ProN',sans-serif;
+  overflow:hidden;
+  margin:0;
+  padding:15px;
+  border:3px solid var(--orange);
+  height:100vh;
 }
 
-.font-mincho {
-    font-family: 'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
-    font-weight: 700;
+/* ランプ共通 */
+.lamp{opacity:0;transition:opacity .2s ease-in-out;}
+.lamp.is-lit,.lamp--on{opacity:1}
+
+/* 見出し・ライン */
+.header-text{font-size:2.5em;font-weight:bold;letter-spacing:2px;text-align:center}
+.header-text.font-mincho{transform:scale(1.2,.9)}
+.lines{border-top:3px solid var(--green);border-bottom:3px solid var(--green);height:6px;margin:10px 0}
+
+/* 3カラム */
+.container{display:flex;justify-content:space-between;gap:20px;height:100%}
+.left-panel,.right-panel{width:25%;display:flex;flex-direction:column}
+.center-panel{width:50%;position:relative;display:grid;grid-template-areas:
+"balthazar balthazar"
+"casper    melchior";grid-template-columns:1fr 1fr;grid-template-rows:auto auto;
+gap:50px 80px;align-content:center;justify-items:center}
+
+/* 情報・ログ・入力 */
+.info-box,.log-box-container,.agenda-container,.result-grid{margin-top:15px}
+.left-panel .info-box,.right-panel .status-box{margin-top:0}
+.info-box{border:2px solid var(--green);padding:10px;font-size:1em;line-height:1.5}
+.log-box-container{border:2px solid var(--orange);flex-grow:1;display:flex;flex-direction:column;min-height:0}
+.log-box-header{padding:5px 10px;background:var(--orange);color:#000;font-weight:bold}
+.log-box{padding:10px;flex-grow:1;font-size:.9em;color:var(--green);overflow-y:auto;background:#080808}
+.log-box p{margin:0 0 8px;word-wrap:break-word}
+.agenda-container{display:flex;flex-direction:column}
+#agenda-input{width:100%;height:60px;background:#111;border:2px solid var(--green);color:var(--green);font-size:1em;padding:5px;resize:none}
+#start-button{background:var(--green);color:#000;border:none;padding:10px;font-size:1.2em;font-family:inherit;cursor:pointer;margin-top:10px;font-weight:bold}
+#start-button:disabled{background:#555;color:#888;cursor:not-allowed}
+
+/* ===== MAGI 台形 ===== */
+.magi-box{
+  /* 変数で塗りと枠を管理（点滅ON側の色） */
+  --fill:   var(--magi-blue);
+  --border: var(--magi-blue-border);
+
+  background-color: var(--fill);
+  border:3px solid var(--border);
+  transition:background-color .25s,border-color .25s,opacity .5s ease-in-out;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;
+  width:100%;min-height:140px;position:relative;z-index:1;
+}
+.balthazar{grid-area:balthazar;clip-path:polygon(0 0,100% 0,100% 80%,70% 100%,30% 100%,0 80%);width:33.33%;justify-self:center}
+.casper{grid-area:casper;clip-path:polygon(0 0,60% 0,100% 30%,100% 100%,0% 100%);width:80%}
+.melchior{grid-area:melchior;clip-path:polygon(40% 0,100% 0,100% 100%,0 100%,0 30%);width:80%}
+
+/* 否決になった MAGI（ON側の色変数だけ赤に） */
+.magi-box.rejected{
+  --fill:   var(--magi-red);
+  --border: var(--magi-red-border);
 }
 
-.container {
-    display: flex;
-    justify-content: space-between;
-    gap: 20px;
-    height: 100%;
-}
+/* MAGI タイトル／中央 MAGI 文字は前面 */
+.magi-title{font-size:1.2em;font-weight:bold;color:#000;text-shadow:0 0 3px #FFF;text-align:center;position:relative;z-index:2}
+.magi-core{position:absolute;top:55%;left:50%;transform:translate(-50%,-50%);
+display:flex;flex-direction:column;justify-content:center;align-items:center;font-size:1.2em;font-weight:bold;z-index:2}
+.core-subtitle{font-size:.7em;font-weight:normal}
 
-.header-text {
-    font-size: 2.5em;
-    font-weight: bold;
-    letter-spacing: 2px;
-    text-align: center;
-}
-.header-text.font-mincho {
-    transform: scale(1.2, 0.9);
-}
+/* 中央“MAGI”下のオレンジ線と配線（ここは点滅しない） */
+.magi-core::before{content:'';display:block;position:absolute;background:var(--orange);height:8px;width:175%;bottom:-40px;left:50%;transform:translateX(-50%);z-index:1}
+.connector-line{position:absolute;background:var(--orange);height:8px;width:130px;z-index:0}
+.line-br{top:42%;left:60%;transform:rotate(58deg);transform-origin:top left}
+.line-bl{top:42%;right:60%;transform:rotate(-58deg);transform-origin:top right}
 
-.lines {
-    border-top: 3px solid #00FF00;
-    border-bottom: 3px solid #00FF00;
-    height: 6px;
-    margin: 10px 0;
-}
+/* ===== 右パネル ===== */
+.status-box{border:3px solid;text-align:center;padding:10px;font-size:1.8em;font-weight:bold;letter-spacing:3px}
+.status-box.protected{color:var(--green);border-color:var(--green)}
+.result-grid{flex-grow:1;display:flex;flex-direction:column;gap:10px}
 
-.left-panel, .right-panel {
-    width: 25%;
-    display: flex;
-    flex-direction: column;
-}
+/* 並び順固定（調整中→審議中→可決→否決） */
+#result-adjusting{order:1}
+#result-deliberating{order:2}
+#result-approved{order:3}
+#result-rejected{order:4}
 
-.info-box, .log-box-container, .agenda-container, .result-grid {
-    margin-top: 15px;
+/* 個別ボックス：初期は非表示。JS が .lamp--on を付けたものだけ表示 */
+.result-item{
+  border-width:3px;border-style:double;
+  display:none;justify-content:center;align-items:center;
+  font-size:3em;font-weight:bold;padding:14px 0;
 }
-.left-panel .info-box, .right-panel .status-box {
-    margin-top: 0;
-}
-.info-box {
-    border: 2px solid #00FF00;
-    padding: 10px;
-    font-size: 1em;
-    line-height: 1.5;
-}
+.result-item.lamp--on{display:flex !important}
 
-.log-box-container {
-    border: 2px solid #FFA500; flex-grow: 1; display: flex;
-    flex-direction: column; min-height: 0;
-}
-.log-box-header {
-    padding: 5px 10px; background-color: #FFA500;
-    color: #000; font-weight: bold;
-}
-.log-box {
-    padding: 10px; flex-grow: 1; font-size: 0.9em;
-    color: #00FF00; overflow-y: auto; background-color: #080808;
-}
-.log-box p { margin: 0 0 8px 0; word-wrap: break-word; }
+/* 色 */
+#result-adjusting{color:yellow;border-color:yellow}
+#result-deliberating{color:orange;border-color:orange}
+#result-approved{color:var(--magi-blue);border-color:var(--magi-blue)}
+#result-rejected{color:var(--magi-red);border-color:var(--magi-red)}
 
-.agenda-container { display: flex; flex-direction: column; }
-#agenda-input {
-    width: 100%; height: 60px; background-color: #111;
-    border: 2px solid #00FF00; color: #00FF00;
-    font-family: 'Meiryo', sans-serif; font-size: 1em;
-    padding: 5px; box-sizing: border-box; resize: none;
+/* ===== 点滅（塗り＆枠：色⇄黒、0.05s間隔） ===== */
+/* 0〜49% はON側の色（var(--fill), var(--border)）、50〜100% は黒 */
+@keyframes magi-fill-blink{
+  0%,49%   { background-color: var(--fill);   border-color: var(--border); }
+  50%,100% { background-color: #000;          border-color: #000; }
 }
-#start-button {
-    background-color: #00FF00; color: #000; border: none;
-    padding: 10px; font-size: 1.2em; font-family: inherit;
-    cursor: pointer; margin-top: 10px; font-weight: bold;
-}
-#start-button:disabled { background-color: #555; color: #888; cursor: not-allowed; }
-
-.center-panel {
-    width: 50%;
-    position: relative;
-    display: grid;
-    grid-template-areas: "balthazar balthazar" "casper melchior";
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto;
-    gap: 50px 80px;
-    align-content: center;
-    justify-items: center;
-}
-
-.magi-box {
-    background-color: #00AEEF;
-    border: 3px solid #7DF9FF;
-    transition: background-color 0.25s, border-color 0.25s, opacity 0.5s ease-in-out;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 140px;
-    position: relative;
-    z-index: 1;
-}
-
-.balthazar { 
-    grid-area: balthazar; 
-    clip-path: polygon(0 0, 100% 0, 100% 80%, 70% 100%, 30% 100%, 0 80%);
-    width: 33.33%;
-    justify-self: center;
-}
-.casper { 
-    grid-area: casper; 
-    clip-path: polygon(0 0, 60% 0, 100% 30%, 100% 100%, 0% 100%);
-    width: 80%;
-}
-.melchior { 
-    grid-area: melchior; 
-    clip-path: polygon(40% 0, 100% 0, 100% 100%, 0 100%, 0 30%);
-    width: 80%;
-}
-
-@keyframes thinking-blink {
-    0% { background-color: #005F7F; }
-    50% { background-color: #00AEEF; }
-    100% { background-color: #005F7F; }
-}
-.magi-box.thinking {
-    animation: thinking-blink 0.5s infinite;
-}
-
-.magi-box.rejected-bg {
-    background-color: #C00000;
-    border-color: #FF5555;
-}
-
-.magi-title {
-    font-size: 1.2em;
-    font-weight: bold;
-    color: #000;
-    text-shadow: 0 0 3px #FFF;
-    text-align: center;
-}
-
-.magi-core {
-    position: absolute;
-    top: 55%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    font-size: 1.2em;
-    font-weight: bold;
-    z-index: 1;
-}
-.core-subtitle {
-    font-size: 0.7em;
-    font-weight: normal;
-}
-
-
-/* 右パネル */
-.status-box {
-    border: 3px solid; text-align: center; padding: 10px;
-    box-sizing: border-box; font-size: 1.8em; font-weight: bold;
-    letter-spacing: 3px;
-}
-.status-box.protected { color: #00FF00; border-color: #00FF00; }
-
-.result-grid {
-    flex-grow: 1;
-    display: grid;
-    grid-template-rows: 1fr 1fr 1fr 1fr;
-    gap: 10px;
-}
-
-/* PROTECTED配下の4つの順序を固定 */
-#result-adjusting    { order: 1; }
-#result-deliberating { order: 2; }
-#result-approved     { order: 3; }
-#result-rejected     { order: 4; }
-
-.result-item {
-    border-width: 3px;
-    border-style: double;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 3em;
-    font-weight: bold;
-    display: none; /* ★ JSで制御するため、デフォルトは非表示 */
-}
-
-/* ★ 状態ごとの色指定のみを行う */
-#result-adjusting { color: yellow; border-color: yellow; }
-#result-deliberating { color: orange; border-color: orange; animation: slow-blink 2s infinite; }
-#result-approved { color: #00AEEF; border-color: #00AEEF; }
-#result-rejected { color: #C00000; border-color: #C00000; }
-
-@keyframes slow-blink {
-    0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; }
-}
-
-.magi-core::before {
-    content: ''; display: block; position: absolute;
-    background-color: #FFA500; height: 8px;
-    width: 155%; bottom: -40px;
-    left: 50%; transform: translateX(-50%);
-    z-index: 0;
-}
-
-.connector-line {
-    position: absolute;
-    background-color: #FFA500;
-    height: 8px;
-    width: 130px;
-    z-index: 0;
-}
-.line-br {
-    top: 42%; left: 60%;
-    transform: rotate(58deg);
-    transform-origin: top left;
-}
-.line-bl {
-    top: 42%; right: 60%;
-    transform: rotate(-58deg);
-    transform-origin: top right;
-}
-
-/* 発話中点滅（青台形に .talking を付与） */
-@keyframes magi-blink {
-  0% { opacity: 1; }
-  100% { opacity: 0.45; }
-}
-.talking {
-  animation: magi-blink 0.1s steps(1, end) infinite alternate;
-}
-
-/* ランプONの強調（既存色/配置はそのまま） */
-.lamp--on {
-  filter: brightness(1.35) saturate(1.2) drop-shadow(0 0 6px currentColor);
-  opacity: 1 !important;
-}
-
-/* crisp blink: 0.25s ON / 0.25s OFF */
-@keyframes magi-blink-025 { from { opacity: 1; } to { opacity: 0; } }
-.magi-box.talking {
-  animation: magi-blink-025 0.25s steps(1, end) infinite alternate !important;
+/* .talking が付いている間だけ、0.05s ON / 0.05s OFF（周期0.1s） */
+.magi-box.talking{
+  animation: magi-fill-blink .1s steps(1,end) infinite;
 }
