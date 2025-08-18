@@ -198,13 +198,19 @@ body {
     gap: 10px;
 }
 
+/* PROTECTED配下の4つの順序を固定 */
+#result-adjusting    { order: 1; }
+#result-deliberating { order: 2; }
+#result-approved     { order: 3; }
+#result-rejected     { order: 4; }
+
 .result-item {
     border-width: 3px;
     border-style: double;
     display: flex;
     justify-content: center;
     align-items: center;
-    font-size: 1.2em;
+    font-size: 3em;
     font-weight: bold;
     display: none; /* ★ JSで制御するため、デフォルトは非表示 */
 }
@@ -222,7 +228,7 @@ body {
 .magi-core::before {
     content: ''; display: block; position: absolute;
     background-color: #FFA500; height: 8px;
-    width: 135%; bottom: -40px;
+    width: 155%; bottom: -40px;
     left: 50%; transform: translateX(-50%);
     z-index: 0;
 }
@@ -258,4 +264,10 @@ body {
 .lamp--on {
   filter: brightness(1.35) saturate(1.2) drop-shadow(0 0 6px currentColor);
   opacity: 1 !important;
+}
+
+/* crisp blink: 0.25s ON / 0.25s OFF */
+@keyframes magi-blink-025 { from { opacity: 1; } to { opacity: 0; } }
+.magi-box.talking {
+  animation: magi-blink-025 0.25s steps(1, end) infinite alternate !important;
 }
