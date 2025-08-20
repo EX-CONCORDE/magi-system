@@ -5,6 +5,15 @@ const { WebSocketServer } = require('ws');
 const { spawn } = require('child_process');
 const electron = require('electron');
 
+// AI設定
+const AI_CONFIG = {
+  host: process.env.AI_HOST || 'localhost',
+  port: process.env.AI_PORT || '1234',
+  get url() {
+    return `http://${this.host}:${this.port}/v1/chat/completions`;
+  }
+};
+
 const PORT = 3000;
 
 // --- Express Server Setup ---
@@ -198,7 +207,7 @@ async function getMagiNextMove(name, personality, agenda, history) {
   const systemPrompt = `あなたはマギシステムの一員、${name}です。役割は「${personality}」。`;
   const userPrompt = `現在の議題は「${agenda}」です。以下の議論の状況を分析し、あなたの次の行動を決定してください。\n\n議論の履歴:\n${history}\n\nあなたの次の行動を以下の選択肢から選び、必ず「行動,相手」の形式で回答してください。\n例: REBUTTAL,BALTHAZAR-2\n\n選択可能な【行動】:\n- REBUTTAL\n- QUESTION\n- STATEMENT\n- VOTE\n\n選択可能な【相手】:\n- MELCHIOR-1\n- BALTHAZAR-2\n- CASPER-3\n- ALL`;
   try {
-    const response = await fetch("http://localhost:1234/v1/chat/completions", {
+    const response = await fetch(AI_CONFIG.url, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "local-model",
@@ -225,7 +234,7 @@ async function getMagiResponse(name, personality, agenda, instruction, history =
   const systemPrompt = `あなたはマギシステムの一員、${name}です。役割は「${personality}」。`;
   const userPrompt = `現在の議題は「${agenda}」です。この議題に関する以下の議論の文脈を踏まえ、指示に従ってください。\n\n議論の履歴:\n${history}\n\n指示:\n${instruction}`;
   try {
-    const response = await fetch("http://localhost:1234/v1/chat/completions", {
+    const response = await fetch(AI_CONFIG.url, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "local-model",
@@ -247,7 +256,7 @@ async function getMagiFinalVote(name, personality, agenda, history) {
   const systemPrompt = `あなたはマギシステムの一員、${name}です。役割は「${personality}」。`;
   const userPrompt = `最終討論が終了しました。これまでの議論を踏まえ、あなたの最も重要な役割（${personality}）に基づいて「可決」または「否決」で一言回答してください。\n\n議題: 「${agenda}」\n\nあなたの最終判断 (可決/否決):`;
   try {
-    const response = await fetch("http://localhost:1234/v1/chat/completions", {
+    const response = await fetch(AI_CONFIG.url, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "local-model",
