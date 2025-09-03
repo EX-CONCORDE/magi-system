@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -13,6 +14,42 @@ const AI_CONFIG = {
     return `http://${this.host}:${this.port}/v1/chat/completions`;
   }
 };
+
+// 討論設定
+const DELIBERATION_CONFIG = {
+  timeout: parseInt(process.env.DELIBERATION_TIMEOUT) || 150000, // ミリ秒
+  maxLoops: parseInt(process.env.MAX_DISCUSSION_LOOPS) || 6,
+  minVoteCallers: parseInt(process.env.MIN_VOTE_CALLERS) || 2,
+  responseDelay: parseInt(process.env.RESPONSE_DELAY) || 500,
+  voteDelay: parseInt(process.env.VOTE_DELAY) || 400
+};
+
+// AI応答設定
+const AI_RESPONSE_CONFIG = {
+  decision: {
+    temperature: parseFloat(process.env.DECISION_TEMPERATURE) || 0.5,
+    maxTokens: parseInt(process.env.DECISION_MAX_TOKENS) || 20
+  },
+  discussion: {
+    temperature: parseFloat(process.env.DISCUSSION_TEMPERATURE) || 0.7
+  },
+  vote: {
+    temperature: parseFloat(process.env.VOTE_TEMPERATURE) || 0.1,
+    maxTokens: parseInt(process.env.VOTE_MAX_TOKENS) || 5
+  }
+};
+
+// 環境変数の確認ログを出力
+console.log('=== AI接続設定確認 ===');
+console.log('AI_HOST環境変数:', process.env.AI_HOST || '(未設定)');
+console.log('AI_PORT環境変数:', process.env.AI_PORT || '(未設定)');
+console.log('実際の接続先:', AI_CONFIG.url);
+console.log('=====================');
+console.log('=== 討論設定確認 ===');
+console.log('タイムアウト:', DELIBERATION_CONFIG.timeout + 'ms');
+console.log('最大ループ数:', DELIBERATION_CONFIG.maxLoops);
+console.log('投票移行必要数:', DELIBERATION_CONFIG.minVoteCallers);
+console.log('==================');
 
 const PORT = 3000;
 
@@ -92,7 +129,7 @@ async function runMagiDeliberation(agenda, myRunId) {
   if (aborted(myRunId)) return;
 
   const startTime = Date.now();
-  const timeLimit = 150 * 1000;
+  const timeLimit = DELIBERATION_CONFIG.timeout;
 
   conversationHistory = `議題: 「${agenda}」\n\n`;
   lastUtterances = {};
@@ -108,7 +145,7 @@ async function runMagiDeliberation(agenda, myRunId) {
 
   // ステップ2: 自律的ディベート・ループ
   let loopCount = 0;
-  const maxLoops = 6;
+  const maxLoops = DELIBERATION_CONFIG.maxLoops;
 
   while (!aborted(myRunId) && loopCount < maxLoops) {
     loopCount++;
@@ -128,7 +165,7 @@ async function runMagiDeliberation(agenda, myRunId) {
     if (aborted(myRunId)) return;
 
     const voteCallers = (decisions || []).filter(d => d && d.action === 'VOTE');
-    if (voteCallers.length >= 2 || loopCount >= maxLoops) {
+    if (voteCallers.length >= DELIBERATION_CONFIG.minVoteCallers || loopCount >= maxLoops) {
       broadcast({ type: 'log', payload: `${voteCallers.map(v=>v.name).join(', ')}による動議に基づき、最終投票へ移行...` });
       break;
     }
@@ -164,7 +201,7 @@ async function runMagiDeliberation(agenda, myRunId) {
       broadcast({ type: 'discussion', payload: response });
     }
     broadcast({ type: 'status', payload: { thinking: [] } });
-    await delay(500);
+    await delay(DELIBERATION_CONFIG.responseDelay);
   }
 
   if (aborted(myRunId)) return;
@@ -176,7 +213,7 @@ async function runMagiDeliberation(agenda, myRunId) {
   if (aborted(myRunId)) return;
 
   (finalVotes || []).forEach(vote => vote && broadcast({ type: 'vote', payload: vote }));
-  await delay(400);
+  await delay(DELIBERATION_CONFIG.voteDelay);
   if (aborted(myRunId)) return;
 
   // 最終結論
@@ -200,7 +237,7 @@ async function runGroupDiscussion(agenda, instruction, myRunId) {
     }
   });
   broadcast({ type: 'status', payload: { thinking: [] } });
-  await delay(500);
+  await delay(DELIBERATION_CONFIG.responseDelay);
 }
 
 async function getMagiNextMove(name, personality, agenda, history) {
@@ -212,7 +249,8 @@ async function getMagiNextMove(name, personality, agenda, history) {
       body: JSON.stringify({
         model: "local-model",
         messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-        temperature: 0.5, max_tokens: 20,
+        temperature: AI_RESPONSE_CONFIG.decision.temperature, 
+        max_tokens: AI_RESPONSE_CONFIG.decision.maxTokens,
       }),
     });
     if (!response.ok) throw new Error(`API request failed`);
@@ -239,7 +277,7 @@ async function getMagiResponse(name, personality, agenda, instruction, history =
       body: JSON.stringify({
         model: "local-model",
         messages: [ { role: "system", content: systemPrompt }, { role: "user", content: userPrompt } ],
-        temperature: 0.7,
+        temperature: AI_RESPONSE_CONFIG.discussion.temperature,
       }),
     });
     if (!response.ok) throw new Error(`API request failed`);
@@ -261,7 +299,8 @@ async function getMagiFinalVote(name, personality, agenda, history) {
       body: JSON.stringify({
         model: "local-model",
         messages: [ { role: "system", content: systemPrompt }, { role: "user", content: userPrompt } ],
-        temperature: 0.1, max_tokens: 5,
+        temperature: AI_RESPONSE_CONFIG.vote.temperature, 
+        max_tokens: AI_RESPONSE_CONFIG.vote.maxTokens,
       }),
     });
     if (!response.ok) throw new Error(`API request failed`);
