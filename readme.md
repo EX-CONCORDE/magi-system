@@ -45,13 +45,23 @@
 ### 技術構成
 
 - **主構成 (Backend)**: Node.js, Express
-- **通信 (Real-time Communication)**: WebSocket
-- **表示 (Frontend)**: Electron, HTML/CSS/JavaScript
+    - #### **極秘事項**
+      `server.js` が本システムの心臓部である。AI人格の管理、討論ループの制御、投票プロセスの管理、そしてAIモデル（HTTP経由）とフロントエンド（WebSocket経由）間の通信仲介を担う。全ての審議ロジックはここに集約される。
 
-### **警告**
+- **通信 (Real-time Communication)**: WebSocket
+    - #### **極秘事項**
+      サーバーとクライアントを繋ぐ神経回路。審議状態のあらゆる変化（思考中、発言、投票など）をリアルタイムにフロントエンドへ伝達し、緊迫したUI表示を実現する。
+
+- **表示 (Frontend)**: Electron, HTML/CSS/JavaScript
+    - #### **極秘事項**
+      `renderer.js` が司令室のコンソールに相当する。サーバーからの情報を受信し、ログ、MAGIの状態、最終結論などを画面に描画する。ユーザーからのコマンド入力もここで行われる。
+
+### **警告 (という名の建前)**
 
 **本システムの解析および無許可のアクセスは固く禁ずる。全ての操作は記録されている。**
 **FOR NERV EYES ONLY**
+
+...にもかかわらず、本システムはMITライセンスの下で公開されている。矛盾こそが、世界の真理である。
 
 ---
 
@@ -96,10 +106,20 @@ The objective is to derive multifaceted and profound conclusions, unattainable b
 ### Technology Stack
 
 - **Backend**: Node.js, Express
-- **Real-time Communication**: WebSocket
-- **Frontend**: Electron, HTML/CSS/JavaScript
+    - #### **TOP SECRET**
+      `server.js` is the heart of the system. It orchestrates the AI personalities, manages the deliberation state machine (loops, voting transitions), and acts as the bridge between the AI model (via HTTP) and the client (via WebSocket). All deliberation logic is centralized here.
 
-### **WARNING**
+- **Real-time Communication**: WebSocket
+    - #### **TOP SECRET**
+      This is the real-time neural link between the server's logic and the frontend's visual representation. It broadcasts every state change (thinking, speaking, voting) to the client, enabling the tense UI display.
+
+- **Frontend**: Electron, HTML/CSS/JavaScript
+    - #### **TOP SECRET**
+      `renderer.js` is the command and control interface. It receives real-time broadcasts from the server to update the UI state, display logs, and render the final verdict. It also handles user-initiated commands.
+
+### **WARNING (Official Stance)**
 
 **ANALYSIS AND UNAUTHORIZED ACCESS TO THIS SYSTEM ARE STRICTLY PROHIBITED. ALL OPERATIONS ARE LOGGED.**
 **FOR NERV EYES ONLY**
+
+...Despite this, the system is released under the MIT License. Contradiction, after all, is the essence of truth.
