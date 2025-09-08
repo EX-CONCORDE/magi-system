@@ -170,6 +170,27 @@ const personalities = {
 
 let conversationHistory = '';
 let lastUtterances = {};
+let maintenanceMode = false; // メンテナンスモード状態
+
+// メンテナンスモード制御用のAPIエンドポイント
+app.post('/maintenance', (req, res) => {
+  const { mode } = req.body;
+  if (mode === 'on') {
+    maintenanceMode = true;
+    broadcast({ type: 'log', payload: 'サーバー: 保守モード起動' });
+  } else if (mode === 'off') {
+    maintenanceMode = false;
+    broadcast({ type: 'log', payload: 'サーバー: 保守モード終了' });
+  }
+  res.json({ ok: true, maintenanceMode });
+});
+
+// メンテナンスモード対応のbroadcast関数
+function debugBroadcast(data) {
+  if (maintenanceMode) {
+    broadcast(data);
+  }
+}
 
 function aborted(myRunId) {
   return abortRequested || myRunId !== activeRunId;
@@ -215,7 +236,9 @@ async function runMagiDeliberation(agenda, myRunId) {
     if (aborted(myRunId)) return;
 
     // フェーズ2: 強制的に最大ループ数で終了するためのチェック
+    broadcast({ type: 'log', payload: `検証: ループ ${loopCount}/${maxLoops} 完了` });
     if (loopCount >= maxLoops) {
+      broadcast({ type: 'log', payload: `⏰ DEBUG: Maximum loops (${maxLoops}) reached, forcing final vote` });
       broadcast({ type: 'log', payload: `最大討論回数(${maxLoops})に達したため最終投票に移行します...` });
       break;
     }
@@ -224,13 +247,19 @@ async function runMagiDeliberation(agenda, myRunId) {
     broadcast({ type: 'log', payload: `各人格の次の行動を決定中...` });
     broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
 
+    broadcast({ type: 'log', payload: `🤔 DEBUG: Getting next moves for all MAGIs...` });
     const decisions = await Promise.all(
       Object.keys(personalities).map(name => getMagiNextMove(name, personalities[name], agenda, conversationHistory, loopCount, maxLoops))
     ).catch(() => []);
+    
+    broadcast({ type: 'log', payload: `検証: 全判定受信完了: ${JSON.stringify(decisions)}` });
     broadcast({ type: 'status', payload: { thinking: [] } });
     if (aborted(myRunId)) return;
 
     const voteCallers = (decisions || []).filter(d => d && d.action === 'VOTE');
+    broadcast({ type: 'log', payload: `検証: 投票要求者発見: ${voteCallers.length}名 (${voteCallers.map(v=>v.name).join(', ')})` });
+    broadcast({ type: 'log', payload: `🔢 DEBUG: Minimum vote callers required: ${DELIBERATION_CONFIG.minVoteCallers}` });
+    
     if (voteCallers.length >= DELIBERATION_CONFIG.minVoteCallers) {
       broadcast({ type: 'log', payload: `${voteCallers.map(v=>v.name).join(', ')}による動議に基づき、最終投票へ移行...` });
       break;
@@ -324,11 +353,35 @@ async function runMagiDeliberation(agenda, myRunId) {
 
   // ステップ3: 最終投票
   broadcast({ type: 'log', payload: '最終投票シーケンスに移行...' });
-  console.log('=== DEBUG: Starting final vote sequence ===');
+  broadcast({ type: 'log', payload: '=== DEBUG: Starting final vote sequence ===' });
   
-  const finalVotes = await Promise.all(Object.keys(personalities).map(name => getMagiFinalVote(name, personalities[name], agenda, conversationHistory)))
-    .catch(() => []);
+  // 各MAGIの最終投票を個別に実行してエラーを詳細に追跡
+  const finalVotes = [];
+  for (const name of Object.keys(personalities)) {
+    try {
+      broadcast({ type: 'log', payload: `検証: ${name} 最終投票取得中...` });
+      const voteResult = await getMagiFinalVote(name, personalities[name], agenda, conversationHistory);
+      broadcast({ type: 'log', payload: `検証: ${name} 投票結果: ${JSON.stringify(voteResult)}` });
+      finalVotes.push(voteResult);
+    } catch (error) {
+      broadcast({ type: 'log', payload: `異常: ${name} 最終投票取得失敗: ${error.message}` });
+      finalVotes.push({ name, vote: '否決', statement: `エラー: ${error.message}` });
+    }
+  }
+  
+  broadcast({ type: 'log', payload: `検証: 全最終投票収集完了: ${JSON.stringify(finalVotes)}` });
   if (aborted(myRunId)) return;
+
+  // 最終投票の発言内容をUIに表示
+  broadcast({ type: 'log', payload: '=== 最終投票発言 ===' });
+  finalVotes.forEach(result => {
+    if (result && result.statement) {
+      broadcast({ type: 'log', payload: `検証: ${result.name} 発言送信: "${result.statement.substring(0, 50)}..."` });
+      broadcast({ type: 'discussion', payload: { name: result.name, text: result.statement } });
+    } else {
+      broadcast({ type: 'log', payload: `検証: ${result?.name || 'unknown'} 発言記録なし` });
+    }
+  });
 
   // Debug: 各MAGIの投票結果を即座に表示
   console.log('=== DEBUG: Raw voting results ===');
@@ -344,10 +397,12 @@ async function runMagiDeliberation(agenda, myRunId) {
   if (aborted(myRunId)) return;
 
   // ステップ4: 三人の意見のまとめを表示（日本語）
-  broadcast({ type: 'log', payload: '=== SYSTEM LOG: 各人格の意見まとめ ===' });
+  broadcast({ type: 'log', payload: '=== SYSTEM LOG: 各人格の最終投票結果 ===' });
   Object.keys(personalities).forEach(name => {
-    const utterance = lastUtterances[name] || '（発言なし）';
-    const vote = (finalVotes || []).find(v => v && v.name === name)?.vote || '不明';
+    const voteResult = (finalVotes || []).find(v => v && v.name === name);
+    const vote = voteResult?.vote || '不明';
+    const finalStatement = voteResult?.statement || lastUtterances[name] || '（発言なし）';
+    
     // 日本語での明確な最終まとめ
     let personalityJP = '';
     if (name === 'MELCHIOR-1') personalityJP = '科学者';
@@ -355,7 +410,7 @@ async function runMagiDeliberation(agenda, myRunId) {
     else if (name === 'CASPER-3') personalityJP = '現実主義者';
     
     broadcast({ type: 'log', payload: `${name}(${personalityJP}): 最終判断=${vote}` });
-    broadcast({ type: 'log', payload: `  └ 最終発言: "${utterance}"` });
+    broadcast({ type: 'log', payload: `  └ 最終発言: "${finalStatement}"` });
   });
   
   const approvedVotes = (finalVotes || []).filter(v => v && v.vote === '可決');
@@ -464,12 +519,12 @@ async function runGroupDiscussion(agenda, instruction, myRunId) {
 }
 
 async function getMagiCurrentStance(name, personality, agenda, history) {
-  // MAGI自身に明確に「可決」「否決」を発言してもらう方式
+  // MAGI自身に明確に「可決」「否決」を文の最初に書かせる方式
   const recentUtterance = lastUtterances[name] || '';
   
   const systemPrompt = `You are ${name} MAGI system. Role: "${personality}". 
-You must clearly state your current stance by saying EXACTLY either "可決" or "否決" in your response.
-Always end your response with one of these two words.`;
+CRITICAL: You MUST start your response with EXACTLY either "可決:" or "否決:" (including the colon).
+This is mandatory for system parsing. No exceptions.`;
 
   const userPrompt = `STANCE_DECLARATION
 
@@ -480,9 +535,12 @@ YOUR_RECENT_STATEMENT: "${recentUtterance}"
 DISCUSSION_HISTORY:
 ${history}
 
-Based on your analysis of this agenda and your role as ${name}, provide a brief explanation of your current position and end with either "可決" or "否決".
+Based on your analysis of this agenda and your role as ${name}, you must start your response with either "可決:" or "否決:" followed by your reasoning in Japanese.
 
-Format: [Your reasoning in Japanese]. Therefore, my current stance is: [可決 or 否決]`;
+MANDATORY FORMAT: [可決: or 否決:] [Your reasoning in Japanese]
+
+Example: "可決: この提案は技術的に実現可能であり..."
+Example: "否決: この提案にはリスクが大きすぎるため..."`;
   
   try {
     const response = await fetch(AI_CONFIG.url, {
@@ -494,8 +552,8 @@ Format: [Your reasoning in Japanese]. Therefore, my current stance is: [可決 o
           { role: "system", content: systemPrompt }, 
           { role: "user", content: userPrompt }
         ],
-        temperature: 0.3, // 少し自然な発言に
-        max_tokens: 100,  // より長い説明を許可
+        temperature: 0.3,
+        max_tokens: 100,
       }),
     });
     
@@ -503,20 +561,32 @@ Format: [Your reasoning in Japanese]. Therefore, my current stance is: [可決 o
     const data = await response.json();
     let fullResponse = data.choices[0].message.content.trim();
     
-    // 発言から最終的な立場を抽出
+    // 文の最初から立場を抽出（強制フォーマット）
     let stance = '否決'; // デフォルト
     
-    // 文末の「可決」「否決」を優先的に検索
-    const lines = fullResponse.split('。').filter(line => line.length > 0);
-    const lastLine = lines[lines.length - 1];
+    console.log(`${name} stance raw response: "${fullResponse}"`);
     
-    if (fullResponse.includes('可決') || lastLine.includes('可決')) {
+    // 文の最初の「可決:」「否決:」を検索
+    if (fullResponse.startsWith('可決:') || fullResponse.startsWith('可決：')) {
       stance = '可決';
-    } else if (fullResponse.includes('否決') || lastLine.includes('否決')) {
+      console.log(`${name}: Found '可決:' at start -> 可決`);
+    } else if (fullResponse.startsWith('否決:') || fullResponse.startsWith('否決：')) {
       stance = '否決';
+      console.log(`${name}: Found '否決:' at start -> 否決`);
+    } else {
+      // フォールバック: 文中の最初の出現を検索
+      if (fullResponse.includes('可決:') || fullResponse.includes('可決：')) {
+        stance = '可決';
+        console.log(`${name}: Found '可決:' in text -> 可決`);
+      } else if (fullResponse.includes('否決:') || fullResponse.includes('否決：')) {
+        stance = '否決';
+        console.log(`${name}: Found '否決:' in text -> 否決`);
+      } else {
+        console.log(`${name}: No clear format found, defaulting to 否決`);
+      }
     }
     
-    console.log(`${name} stance statement: "${fullResponse.substring(0, 100)}..." -> ${stance}`);
+    console.log(`${name} stance result: ${stance}`);
     
     // 発言内容も記録
     lastUtterances[name] = fullResponse;
@@ -530,6 +600,8 @@ Format: [Your reasoning in Japanese]. Therefore, my current stance is: [可決 o
 }
 
 async function getMagiNextMove(name, personality, agenda, history, currentLoop, maxLoops) {
+  broadcast({ type: 'log', payload: `検証: ${name} 次回動作取得 (ループ ${currentLoop}/${maxLoops})` });
+  
   const systemPrompt = `${name} MAGI. Role: "${personality}". Strategic discussion mode.`;
   
   // 他のMAGIの最近の発言を分析して対話相手を決める
@@ -565,6 +637,7 @@ TARGETS: ${otherMagis.join('|')}|ALL
 Response format: ACTION,TARGET`;
   
   try {
+    broadcast({ type: 'log', payload: `検証: ${name} 次回動作API要求送信` });
     const response = await fetch(AI_CONFIG.url, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -574,19 +647,28 @@ Response format: ACTION,TARGET`;
         max_tokens: AI_RESPONSE_CONFIG.decision.maxTokens,
       }),
     });
+    
+    broadcast({ type: 'log', payload: `検証: ${name} 次回動作API応答状態: ${response.status}` });
     if (!response.ok) throw new Error(`API request failed`);
+    
     const data = await response.json();
-    const [action, target] = data.choices[0].message.content.trim().replace(/\s/g, '').split(',');
+    const rawResponse = data.choices[0].message.content.trim();
+    broadcast({ type: 'log', payload: `検証: ${name} 次回動作生応答: "${rawResponse}"` });
+    
+    const [action, target] = rawResponse.replace(/\s/g, '').split(',');
+    broadcast({ type: 'log', payload: `検証: ${name} 解析動作: ${action}, 対象: ${target}` });
+    
     const validActions = ['REBUTTAL', 'QUESTION', 'STATEMENT', 'VOTE'];
     const validTargets = ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3', 'ALL'];
     
     // 最大ループ数の8割を超えたら強制的にVOTEにする
     if (currentLoop >= Math.floor(maxLoops * 0.8)) {
+      broadcast({ type: 'log', payload: `⏰ DEBUG: ${name} forced to VOTE due to loop limit (${currentLoop} >= ${Math.floor(maxLoops * 0.8)})` });
       return { name, action: 'VOTE', target: 'ALL' };
     }
     
     if (validActions.includes(action) && validTargets.includes(target)) {
-      console.log(`${name} chose: ${action} -> ${target}`);
+      broadcast({ type: 'log', payload: `検証: ${name} 有効動作選択: ${action} -> ${target}` });
       return { name, action, target };
     }
     
@@ -595,12 +677,12 @@ Response format: ACTION,TARGET`;
       ? recentOpponents[Math.floor(Math.random() * recentOpponents.length)]
       : otherMagis[Math.floor(Math.random() * otherMagis.length)];
     
-    console.log(`${name} fallback: STATEMENT -> ${fallbackTarget}`);
+    broadcast({ type: 'log', payload: `検証: ${name} 代替動作選択 -> ${fallbackTarget}` });
     return { name, action: 'STATEMENT', target: fallbackTarget };
   } catch (error) {
-    console.error(`Error in getMagiNextMove for ${name}:`, error);
-    // エラー時も個別対話を推奨
-    const fallbackTarget = otherMagis[Math.floor(Math.random() * otherMagis.length)];
+    broadcast({ type: 'log', payload: `異常: ${name} 次回動作取得失敗: ${error.message}` });
+    const fallbackTarget = currentLoop < maxLoops/2 ? 'CASPER' : 'MELCHIOR';
+    broadcast({ type: 'log', payload: `検証: ${name} 異常時代替動作 -> ${fallbackTarget}` });
     return { name, action: 'STATEMENT', target: fallbackTarget };
   }
 }
@@ -667,25 +749,29 @@ CRITICAL: Always respond in clean, proper Japanese without any special formattin
 }
 
 async function getMagiFinalVote(name, personality, agenda, history) {
-  // MAGI自身に最終投票を明確に発言してもらう方式
+  broadcast({ type: 'log', payload: `検証: ${name} 最終投票処理開始` });
+  
+  // MAGI自身に最終投票を文の最初に明確に書かせる方式
   const recentUtterance = lastUtterances[name] || '';
+  broadcast({ type: 'log', payload: `検証: ${name} 直近発言: "${recentUtterance.substring(0, 50)}..."` });
   
   const systemPrompt = `You are ${name} MAGI system. Role: "${personality}".
-This is your FINAL VOTE. You must clearly end your response with either "可決" or "否決".
-Provide your reasoning in Japanese and conclude with your decision.`;
+CRITICAL: You MUST start your response with "可決:" or "否決:" followed by reasoning.
+This is your FINAL VOTE. Be decisive and clear.`;
 
-  const userPrompt = `FINAL_VOTE_DECLARATION
+  const userPrompt = `FINAL VOTE REQUIRED
 
 AGENDA: "${agenda}"
 
-YOUR_RECENT_STATEMENT: "${recentUtterance}"
+You must respond in this EXACT format:
+可決: [your complete reasoning in Japanese - explain your decision fully]
+OR
+否決: [your complete reasoning in Japanese - explain your decision fully]
 
-FULL_DISCUSSION_HISTORY:
-${history}
-
-As ${name}, considering your role as "${personality}", provide your final reasoning and end with either "可決" or "否決".
-
-Format: [Your final reasoning in Japanese]. My final vote is: [可決 or 否決]`;
+Important: Complete your reasoning fully. Do not cut off mid-sentence.
+Start your response NOW with either "可決:" or "否決:" and provide complete reasoning.`;
+  
+  broadcast({ type: 'log', payload: `検証: ${name} API要求送信先 ${AI_CONFIG.url}` });
   
   try {
     const response = await fetch(AI_CONFIG.url, {
@@ -697,51 +783,131 @@ Format: [Your final reasoning in Japanese]. My final vote is: [可決 or 否決]
           { role: "system", content: systemPrompt }, 
           { role: "user", content: userPrompt }
         ],
-        temperature: 0.2, // 一貫性を重視しつつ自然な発言
-        max_tokens: AI_RESPONSE_CONFIG.vote.maxTokens,
-        stop: ["<|", "|>", "**", "```"], // 異常な出力を停止
+        temperature: 0.7,  // 少し高めに設定
+        max_tokens: 500,   // 最終発言を完全にするため大幅に増加
+        min_tokens: 10,    // 最小トークン数を指定
+        top_p: 0.9,
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        stop: null,  // stop条件を削除
       }),
     });
     
-    if (!response.ok) throw new Error(`API request failed with status ${response.status}`);
-    const data = await response.json();
-    let fullResponse = data.choices[0].message.content.trim();
+    broadcast({ type: 'log', payload: `検証: ${name} API応答状態: ${response.status}` });
     
-    // 異常な出力をクリーンアップ
+    if (!response.ok) {
+      const errorText = await response.text();
+      broadcast({ type: 'log', payload: `検証: ${name} API異常応答: ${errorText}` });
+      throw new Error(`API request failed with status ${response.status}: ${errorText}`);
+    }
+    const data = await response.json();
+    broadcast({ type: 'log', payload: `検証: ${name} API応答データ: ${JSON.stringify(data)}` });
+    
+    // finish_reasonをチェックして応答が完全かどうか確認
+    const finishReason = data.choices[0].finish_reason;
+    if (finishReason === 'length') {
+      broadcast({ type: 'log', payload: `警告: ${name} 応答がトークン制限により切断` });
+    }
+    
+    let fullResponse = data.choices[0].message.content?.trim() || '';
+    broadcast({ type: 'log', payload: `検証: ${name} AI応答内容: "${fullResponse}"` });
+    broadcast({ type: 'log', payload: `🔚 DEBUG: ${name} finish_reason: ${finishReason}` });
+    
+    // 空のレスポンスの場合は強制的にフォールバック
+    if (!fullResponse || fullResponse.length === 0) {
+      broadcast({ type: 'log', payload: `異常: ${name} 空応答受信、代替処理実行` });
+      // 最近の発言から推測して投票を決定
+      if (recentUtterance.includes('可決')) {
+        fullResponse = `可決: ${name}として、この提案を支持します。`;
+      } else {
+        fullResponse = `否決: ${name}として、この提案には慎重な検討が必要です。`;
+      }
+      broadcast({ type: 'log', payload: `検証: ${name} 代替応答使用: "${fullResponse}"` });
+    }
+    
+    // 応答が途中で切れている場合の検出と補完
+    if (finishReason === 'length' && fullResponse.length > 0) {
+      broadcast({ type: 'log', payload: `検証: ${name} 切断応答補完試行` });
+      // 文が途中で切れている場合は適切に終了させる
+      if (!fullResponse.endsWith('。') && !fullResponse.endsWith('です') && !fullResponse.endsWith('ます') && !fullResponse.endsWith('る')) {
+        if (fullResponse.includes('可決:')) {
+          fullResponse += '。以上の理由により、この提案を支持します。';
+        } else {
+          fullResponse += '。以上の理由により、この提案に反対します。';
+        }
+        broadcast({ type: 'log', payload: `検証: ${name} 補完応答: "${fullResponse}"` });
+      }
+    }
+    
+    // 異常な出力をクリーンアップ（軽微なもののみ）
     fullResponse = fullResponse
       .replace(/<\|[^|]*\|>/g, '')
       .replace(/\*\*/g, '')
-      .replace(/```[^```]*```/g, '')
-      .replace(/\{[^}]*\}/g, '')
       .trim();
     
-    // 発言から最終投票を抽出
+    broadcast({ type: 'log', payload: `検証: ${name} 整理応答: "${fullResponse}"` });
+    
+    // 文の最初から投票を抽出（強制フォーマット）
     let vote = '否決'; // デフォルト
     
-    console.log(`=== DEBUG: ${name} Vote Analysis ===`);
-    console.log(`Raw AI response: "${fullResponse}"`);
+    broadcast({ type: 'log', payload: `=== 検証: ${name} 投票解析 ===` });
     
-    // 文末の「可決」「否決」を優先的に検索
-    if (fullResponse.includes('可決')) {
-      vote = '可決';
-      console.log(`DEBUG: Found "可決" in response for ${name}`);
-    } else if (fullResponse.includes('否決')) {
-      vote = '否決';
-      console.log(`DEBUG: Found "否決" in response for ${name}`);
+    // まだ空の場合は強制的に最近の発言から判定
+    if (!fullResponse || fullResponse.length < 3) {
+      broadcast({ type: 'log', payload: `警告: ${name} 応答依然空、直近発言解析中` });
+      if (recentUtterance.includes('可決')) {
+        vote = '可決';
+        fullResponse = `可決: 直前の発言内容を踏まえ、この提案を支持します。`;
+      } else {
+        vote = '否決';
+        fullResponse = `否決: 慎重な検討の結果、この提案には反対します。`;
+      }
+      broadcast({ type: 'log', payload: `検証: ${name} 最終代替処理: ${vote} 発言: "${fullResponse}"` });
     } else {
-      console.log(`DEBUG: No clear vote found in response for ${name}, defaulting to 否決`);
+      // 通常の判定処理
+      if (fullResponse.startsWith('可決:') || fullResponse.startsWith('可決：')) {
+        vote = '可決';
+        broadcast({ type: 'log', payload: `検証: ${name} - 冒頭に '可決:' 発見 -> 可決` });
+      } else if (fullResponse.startsWith('否決:') || fullResponse.startsWith('否決：')) {
+        vote = '否決';
+        broadcast({ type: 'log', payload: `検証: ${name} - 冒頭に '否決:' 発見 -> 否決` });
+      } else {
+        // フォールバック: 文中の最初の出現を検索
+        if (fullResponse.includes('可決:') || fullResponse.includes('可決：')) {
+          vote = '可決';
+          broadcast({ type: 'log', payload: `検証: ${name} - 文中に '可決:' 発見 -> 可決` });
+        } else if (fullResponse.includes('否決:') || fullResponse.includes('否決：')) {
+          vote = '否決';
+          broadcast({ type: 'log', payload: `検証: ${name} - 文中に '否決:' 発見 -> 否決` });
+        } else {
+          // 最終フォールバック: 最近の発言から推測
+          if (recentUtterance.includes('可決')) {
+            vote = '可決';
+            broadcast({ type: 'log', payload: `🔄 DEBUG: ${name} - No format found, inferring 可決 from recent utterance` });
+          } else {
+            vote = '否決';
+            broadcast({ type: 'log', payload: `⚠️ DEBUG: ${name} - No clear format found, defaulting to 否決` });
+          }
+        }
+      }
     }
     
-    console.log(`${name} final vote statement: "${fullResponse.substring(0, 100)}..." -> ${vote}`);
+    broadcast({ type: 'log', payload: `🏁 ${name} final vote result: ${vote}` });
+    broadcast({ type: 'log', payload: `💬 ${name} final statement: "${fullResponse}"` });
     
     // 最終発言も更新
     lastUtterances[name] = fullResponse;
     
-    return { name, vote };
+    const result = { name, vote, statement: fullResponse };
+    broadcast({ type: 'log', payload: `📤 DEBUG: ${name} returning result: ${JSON.stringify(result)}` });
+    return result;
     
   } catch (error) {
-    console.error(`Error in getMagiFinalVote for ${name}:`, error);
-    return { name, vote: '否決' };
+    broadcast({ type: 'log', payload: `❌ ERROR: getMagiFinalVote for ${name} failed: ${error.message}` });
+    broadcast({ type: 'log', payload: `📚 ERROR: Stack trace: ${error.stack}` });
+    const errorResult = { name, vote: '否決', statement: `エラーが発生しました: ${error.message}` };
+    broadcast({ type: 'log', payload: `🔄 DEBUG: ${name} error result: ${JSON.stringify(errorResult)}` });
+    return errorResult;
   }
 }
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }

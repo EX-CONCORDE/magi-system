@@ -9,6 +9,7 @@
   const MAGI_IDS = ['MELCHIOR-1','BALTHAZAR-2','CASPER-3'];
   let isRunning = false;
   let readyTimer = null;
+  let maintenanceLevel = 0; // 0=通常モード, 1=メンテナンスモード
 
   function boot(){
     // 起動直後: default-on を点灯（真っ黒対策）
@@ -40,12 +41,43 @@
     // 見出し
     const headerLeft  = byId('header-left');
     const headerRight = byId('header-right');
-    const setHeadersDefault = () => { if(headerLeft) headerLeft.textContent='提訴'; if(headerRight) headerRight.textContent='決議'; };
-    const setHeadersBoth    = t => { if(headerLeft) headerLeft.textContent=t; if(headerRight) headerRight.textContent=t; };
+    const infoFile    = byId('info-file');
+    const setHeadersDefault = () => { 
+      if(headerLeft) headerLeft.textContent='提訴'; 
+      if(headerRight) headerRight.textContent='決議'; 
+      if(infoFile) infoFile.textContent='MAGI_SYS';
+    };
+    const setHeadersBoth = t => { 
+      if(headerLeft) headerLeft.textContent=t; 
+      if(headerRight) headerRight.textContent=t; 
+    };
+    const setMaintenanceHeaders = () => {
+      if(headerLeft) headerLeft.textContent='定期診断'; 
+      if(headerRight) headerRight.textContent='定期診断';
+      if(infoFile) infoFile.textContent='AKAGI_CHK';
+    };
 
     // ログ
     const logBox = safeQS('.log-box');
-    function log(s){ if(!logBox) return; const p=document.createElement('p'); p.textContent=String(s); logBox.appendChild(p); logBox.scrollTop=logBox.scrollHeight; }
+    function log(s){ 
+      if(!logBox) return; 
+      const p=document.createElement('p'); 
+      const text = String(s);
+      p.textContent = text; 
+      
+      // maintenanceLevel=1の時のみDEBUG/ERRORメッセージを赤文字で表示
+      if(maintenanceLevel === 1 && (text.includes('検証') || text.includes('異常'))) {
+        p.style.color = '#ff4444';
+        p.style.fontWeight = 'bold';
+        if(text.includes('異常')) {
+          p.style.color = '#ff0000';
+          p.style.textShadow = '0 0 2px #ff0000';
+        }
+      }
+      
+      logBox.appendChild(p); 
+      logBox.scrollTop=logBox.scrollHeight; 
+    }
 
     // 表示制御
     function setElActive(el,on){ if(!el) return; el.classList.toggle('lamp--on', !!on); }
@@ -77,7 +109,17 @@
       if(up.includes('MELCHIOR')) id='MELCHIOR-1';
       else if(up.includes('BALTHAZAR')||up.includes('BALTHAZER')) id='BALTHAZAR-2';
       else if(up.includes('CASPER')) id='CASPER-3';
-      if(id && vote==='否決') byId(id)?.classList.add('rejected');
+      if(id) {
+        const element = byId(id);
+        if(element) {
+          // 可決の場合は否決クラスを削除、否決の場合は否決クラスを追加
+          if(vote==='可決') {
+            element.classList.remove('rejected');
+          } else if(vote==='否決') {
+            element.classList.add('rejected');
+          }
+        }
+      }
     }
 
     // 入力/開始ボタン
@@ -102,24 +144,99 @@
       clearTimeout(readyTimer); readyTimer=null;
       clearMagiVotes();
       clearTalking();
-      setHeadersDefault();
-      setPanelState('off');
+      
+      // maintenanceLevelに応じて表示制御
+      switch(maintenanceLevel) {
+        case 0: // 通常モード
+          setHeadersDefault();
+          setPanelState('off');
+          break;
+        case 1: // メンテナンスモード
+          setMaintenanceHeaders();
+          setPanelState('adjusting');
+          break;
+        default:
+          setHeadersDefault();
+          setPanelState('off');
+      }
       setButton('start');
+    }
+
+    function setMaintenanceLevel(level) {
+      maintenanceLevel = level;
+      
+      // サーバーにメンテナンスモード状態を通知
+      fetch('/maintenance', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({mode: level === 1 ? 'on' : 'off'})
+      }).catch(e => console.error('Failed to sync maintenance mode:', e));
+      
+      switch(level) {
+        case 0: // 通常モード
+          setHeadersDefault();
+          setPanelState('off');
+          log('保守レベル: 0 (通常動作) - 検証表示無効');
+          // 既存の検証ログを非表示にする
+          const debugLogs = logBox.querySelectorAll('p');
+          debugLogs.forEach(p => {
+            const text = p.textContent;
+            if(text.includes('検証')) {
+              p.style.display = 'none';
+            }
+          });
+          break;
+        case 1: // メンテナンスモード
+          setMaintenanceHeaders();
+          setPanelState('adjusting');
+          log('保守レベル: 1 (保守動作) - 検証表示有効');
+          log('💡 通常モードに戻すには /maintenance_off を実行してください');
+          break;
+        default:
+          log(`不明保守レベル: ${level} - 通常動作へ復帰`);
+          setHeadersDefault();
+          setPanelState('off');
+      }
+      
+      // 入力フィールドをクリアして状態を確定
+      if(agendaInput) {
+        agendaInput.value = '';
+      }
     }
 
     function resetForNewRun(){
       clearMagiVotes();
       clearTalking();
-      setHeadersDefault();
-      setPanelState('deliberating');
+      
+      // maintenanceLevelに応じて表示制御
+      switch(maintenanceLevel) {
+        case 0: // 通常モード
+          setHeadersDefault();
+          setPanelState('deliberating');
+          break;
+        case 1: // メンテナンスモード
+          setMaintenanceHeaders();
+          setPanelState('adjusting'); // メンテナンス時は調整中を維持
+          break;
+        default:
+          setHeadersDefault();
+          setPanelState('deliberating');
+      }
     }
 
     function startDeliberation(){
       const agenda = (agendaInput?.value||'').trim();
       if(!agenda) return;
 
-      if(agenda === '/maintenance'){
-        resetForNewRun(); setPanelState('adjusting'); setHeadersBoth('定期診断'); setButton('start'); log('メンテナンス: 調整中を点灯'); return;
+      if(agenda === '/maintenance_on'){
+        setMaintenanceLevel(1); // レベル1 = メンテナンスモード
+        setButton('start'); 
+        return;
+      }
+      if(agenda === '/maintenance_off'){
+        setMaintenanceLevel(0); // レベル0 = 通常モード
+        setButton('start'); 
+        return;
       }
       if(agenda === '/debug'){
         resetForNewRun(); setPanelState('all'); setHeadersBoth('開発中'); setButton('start'); log('DEBUG: 全ランプ点灯'); return;
@@ -128,7 +245,7 @@
       // 通常開始
       isRunning = true;
       setButton('stop');       // ボタン→緊急停止
-      resetForNewRun();        // 「審議中」を点灯
+      resetForNewRun();        // maintenanceLevelに応じた表示
       fetch('/deliberate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agenda})})
         .catch(e=>{ console.error(e); log('送信エラー: '+e.message); });
     }
@@ -156,12 +273,36 @@
       }
     });
 
-    // 入力中の /maintenance /debug 表示切替
+    // 入力中の /maintenance_on /maintenance_off /debug 表示切替（プレビューのみ）
     agendaInput?.addEventListener('input',()=>{
       const v=(agendaInput.value||'').trim();
-      if(v==='/maintenance'){ setPanelState('adjusting'); setHeadersBoth('定期診断'); }
-      else if(v==='/debug'){  setPanelState('all');       setHeadersBoth('開発中'); }
-      else { setHeadersDefault(); }
+      
+      // 入力中のプレビュー表示のみ（実際のモード変更はしない）
+      if(v==='/maintenance_on'){ 
+        // メンテナンスモードのプレビュー表示
+        setMaintenanceHeaders(); 
+        setPanelState('adjusting'); 
+      }
+      else if(v==='/maintenance_off'){ 
+        // 通常モードのプレビュー表示
+        setHeadersDefault(); 
+        setPanelState('off'); 
+      }
+      else if(v==='/debug'){  
+        // デバッグモードのプレビュー表示
+        setPanelState('all');       
+        setHeadersBoth('開発中'); 
+      }
+      else { 
+        // 何も入力されていない時は現在のモードに応じた表示に戻す
+        if(maintenanceMode) {
+          setMaintenanceHeaders();
+          setPanelState('adjusting');
+        } else {
+          setHeadersDefault(); 
+          setPanelState('off');
+        }
+      }
     });
 
     // WebSocket
@@ -185,10 +326,19 @@
       }
       else if(type==='final_decision'){
         clearTalking();
-        if(payload==='可決') setPanelState('approved');
-        else if(payload==='否決') setPanelState('rejected');
-        else setPanelState('off');
-        // 決着後はボタンをREADYへ（任意）
+        
+        // メンテナンスモード時は最終決定後も調整中を維持
+        if(maintenanceLevel === 1) {
+          setMaintenanceHeaders();
+          setPanelState('adjusting');
+        } else {
+          // 通常モード時は結果に応じて表示
+          if(payload==='可決') setPanelState('approved');
+          else if(payload==='否決') setPanelState('rejected');
+          else setPanelState('off');
+        }
+        
+        // 決着後はボタンをREADYへ
         isRunning = false;
         setButton('start');
       }
@@ -198,6 +348,10 @@
     setHeadersDefault();
     setPanelState('off');
     setButton('start');
+    
+    // 起動時のモード状態を表示
+    log('MAGIシステム初期化完了');
+    log(`📊 メンテナンスモード: ${maintenanceMode ? 'ON' : 'OFF'}`);
   }
 
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot);
