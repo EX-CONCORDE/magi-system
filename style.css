@@ -52,6 +52,21 @@ body{
 .log-box-header{padding:5px 10px;background:var(--orange);color:#000;font-weight:bold}
 .log-box{padding:10px;flex-grow:1;font-size:.9em;color:var(--green);overflow-y:auto;background:#080808}
 .log-box p{margin:0 0 8px;word-wrap:break-word}
+
+/* DEBUG/ERROR メッセージスタイリング */
+.log-box p:has-text("DEBUG"), .log-box p:has-text("ERROR") {
+  color: #ff4444 !important;
+  font-weight: bold;
+}
+.log-box p[data-type="debug"] {
+  color: #ff6666 !important;
+  font-weight: bold;
+}
+.log-box p[data-type="error"] {
+  color: #ff0000 !important;
+  font-weight: bold;
+  text-shadow: 0 0 2px #ff0000;
+}
 .agenda-container{display:flex;flex-direction:column}
 #agenda-input{width:100%;height:60px;background:#111;border:2px solid var(--green);color:var(--green);font-size:1em;padding:5px;resize:none}
 #start-button{background:var(--green);color:#000;border:none;padding:10px;font-size:1.2em;font-family:inherit;cursor:pointer;margin-top:10px;font-weight:bold}
