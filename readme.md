@@ -46,15 +46,18 @@
 
 - **主構成 (Backend)**: Node.js, Express
     - #### **極秘事項**
-      `server.js` が本システムの心臓部である。AI人格の管理、討論ループの制御、投票プロセスの管理、そしてAIモデル（HTTP経由）とフロントエンド（WebSocket経由）間の通信仲介を担う。全ての審議ロジックはここに集約される。
+      `server.js` が本システムの心臓部である。ExpressでHTTPサーバーを、`ws`でWebSocketサーバーを構築。審議の全ロジック（討論ループ、人格ごとのAIへの問い合わせ、投票プロセス管理）を司る。AIモデルへの接続は、デフォルトでLM Studio等のローカルAI環境 (`localhost:1234`) を想定しており、`.env`ファイルで接続先ホスト (`AI_HOST`) 及びポート (`AI_PORT`) を変更可能。
 
 - **通信 (Real-time Communication)**: WebSocket
     - #### **極秘事項**
-      サーバーとクライアントを繋ぐ神経回路。審議状態のあらゆる変化（思考中、発言、投票など）をリアルタイムにフロントエンドへ伝達し、緊迫したUI表示を実現する。
+      `server.js` (サーバー) と `renderer.js` (クライアント) を繋ぐ神経回路。審議状態のあらゆる変化（思考中、発言、投票、最終結論など）をリアルタイムにフロントエンドへ伝達し、緊迫したUI表示を実現する。
 
 - **表示 (Frontend)**: Electron, HTML/CSS/JavaScript
     - #### **極秘事項**
-      `renderer.js` が司令室のコンソールに相当する。サーバーからの情報を受信し、ログ、MAGIの状態、最終結論などを画面に描画する。ユーザーからのコマンド入力もここで行われる。
+      - **`main.js`**: Electronのメインプロセス。アプリケーションのライフサイクルを管理し、表示用のブラウザウィンドウを生成する。
+      - **`preload.js`**: 安全なプロセス間通信を実現するためのスクリプト。限定された機能をレンダラープロセスに公開する。
+      - **`renderer.js`**: レンダラープロセス。司令室のコンソールに相当し、サーバーからの情報を受信してUI（ログ、MAGIの状態ランプ、最終結論）を描画する。ユーザーからのコマンド入力も処理する。
+      - **`index.html` / `style.css`**: UIの骨格と外観を定義する。NERV本部のコンソールを模した、黒とオレンジ基調の厳格なデザインを採用。
 
 ### **警告 (という名の建前)**
 
@@ -107,15 +110,18 @@ The objective is to derive multifaceted and profound conclusions, unattainable b
 
 - **Backend**: Node.js, Express
     - #### **TOP SECRET**
-      `server.js` is the heart of the system. It orchestrates the AI personalities, manages the deliberation state machine (loops, voting transitions), and acts as the bridge between the AI model (via HTTP) and the client (via WebSocket). All deliberation logic is centralized here.
+      `server.js` is the heart of the system. It builds an HTTP server with Express and a WebSocket server with `ws`. It governs all deliberation logic (discussion loops, queries to each AI personality, voting process management). Connection to the AI model is configured for a local environment like LM Studio (`localhost:1234`) by default, but the host (`AI_HOST`) and port (`AI_PORT`) can be modified via the `.env` file.
 
 - **Real-time Communication**: WebSocket
     - #### **TOP SECRET**
-      This is the real-time neural link between the server's logic and the frontend's visual representation. It broadcasts every state change (thinking, speaking, voting) to the client, enabling the tense UI display.
+      This is the real-time neural link between the server (`server.js`) and the client (`renderer.js`). It broadcasts every state change (thinking, speaking, voting, final conclusion) to the frontend, enabling the tense UI display.
 
 - **Frontend**: Electron, HTML/CSS/JavaScript
     - #### **TOP SECRET**
-      `renderer.js` is the command and control interface. It receives real-time broadcasts from the server to update the UI state, display logs, and render the final verdict. It also handles user-initiated commands.
+      - **`main.js`**: The Electron main process. It manages the application lifecycle and creates the browser window for display.
+      - **`preload.js`**: A script for secure inter-process communication, exposing limited functionalities to the renderer process.
+      - **`renderer.js`**: The renderer process, equivalent to the command center console. It receives data from the server to render the UI (logs, MAGI status lights, final verdict) and handles user command inputs.
+      - **`index.html` / `style.css`**: Defines the UI's structure and appearance, adopting a strict black and orange theme reminiscent of the NERV headquarters' consoles.
 
 ### **WARNING (Official Stance)**
 
