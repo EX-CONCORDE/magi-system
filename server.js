@@ -6,12 +6,26 @@ const { WebSocketServer } = require('ws');
 const { spawn } = require('child_process');
 const electron = require('electron');
 
+// MAGI名の定義
+const MAGI_NAMES = ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'];
+const MAGI_ENV_URL_KEYS = {
+  'MELCHIOR-1': 'MELCHIOR_AI_URL',
+  'BALTHAZAR-2': 'BALTHAZAR_AI_URL',
+  'CASPER-3': 'CASPER_AI_URL'
+};
+
 // AI設定
 const AI_CONFIG = {
   host: process.env.AI_HOST || 'localhost',
   port: process.env.AI_PORT || '1234',
-  get url() {
-    return `http://${this.host}:${this.port}/v1/chat/completions`;
+  get defaultUrl() {
+    const explicit = (process.env.AI_URL || '').trim();
+    return explicit || `http://${this.host}:${this.port}/v1/chat/completions`;
+  },
+  urlFor(name) {
+    const envKey = MAGI_ENV_URL_KEYS[name];
+    const override = envKey ? (process.env[envKey] || '').trim() : '';
+    return override || this.defaultUrl;
   }
 };
 
@@ -43,7 +57,12 @@ const AI_RESPONSE_CONFIG = {
 console.log('=== AI接続設定確認 ===');
 console.log('AI_HOST環境変数:', process.env.AI_HOST || '(未設定)');
 console.log('AI_PORT環境変数:', process.env.AI_PORT || '(未設定)');
-console.log('実際の接続先:', AI_CONFIG.url);
+console.log('デフォルト接続先:', AI_CONFIG.defaultUrl);
+MAGI_NAMES.forEach(name => {
+  const url = AI_CONFIG.urlFor(name);
+  const source = (process.env[MAGI_ENV_URL_KEYS[name]] || '').trim() ? '専用' : 'デフォルト';
+  console.log(`${name} 接続先 (${source}):`, url);
+});
 console.log('=====================');
 console.log('=== 討論設定確認 ===');
 console.log('タイムアウト:', (DELIBERATION_CONFIG.timeout / 1000) + 's (' + DELIBERATION_CONFIG.timeout + 'ms)');
@@ -101,7 +120,8 @@ RECENT_STATEMENT: "${utterance || ''}"
 HISTORY: ${history || ''}
 Your current stance (可決 or 否決):`;
     
-    const response = await fetch(AI_CONFIG.url, {
+  const endpoint = AI_CONFIG.urlFor(name);
+  const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -115,7 +135,7 @@ Your current stance (可決 or 否決):`;
       }),
     });
     
-    if (!response.ok) throw new Error(`AI API failed`);
+  if (!response.ok) throw new Error(`AI API failed`);
     const data = await response.json();
     const rawStance = data.choices[0].message.content.trim();
     
@@ -248,9 +268,11 @@ async function runMagiDeliberation(agenda, myRunId) {
     broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
 
     broadcast({ type: 'log', payload: `🤔 DEBUG: Getting next moves for all MAGIs...` });
-    const decisions = await Promise.all(
-      Object.keys(personalities).map(name => getMagiNextMove(name, personalities[name], agenda, conversationHistory, loopCount, maxLoops))
-    ).catch(() => []);
+    const decisions = await balancedMap(
+      MAGI_NAMES,
+      name => getMagiNextMove(name, personalities[name], agenda, conversationHistory, loopCount, maxLoops),
+      { label: 'NEXT_MOVE' }
+    );
     
     broadcast({ type: 'log', payload: `検証: 全判定受信完了: ${JSON.stringify(decisions)}` });
     broadcast({ type: 'status', payload: { thinking: [] } });
@@ -355,19 +377,17 @@ async function runMagiDeliberation(agenda, myRunId) {
   broadcast({ type: 'log', payload: '最終投票シーケンスに移行...' });
   broadcast({ type: 'log', payload: '=== DEBUG: Starting final vote sequence ===' });
   
-  // 各MAGIの最終投票を個別に実行してエラーを詳細に追跡
-  const finalVotes = [];
-  for (const name of Object.keys(personalities)) {
-    try {
+  // 各MAGIの最終投票を並列で実行し、結果を揃えて処理
+  const finalVotes = await balancedMap(
+    MAGI_NAMES,
+    async name => {
       broadcast({ type: 'log', payload: `検証: ${name} 最終投票取得中...` });
       const voteResult = await getMagiFinalVote(name, personalities[name], agenda, conversationHistory);
       broadcast({ type: 'log', payload: `検証: ${name} 投票結果: ${JSON.stringify(voteResult)}` });
-      finalVotes.push(voteResult);
-    } catch (error) {
-      broadcast({ type: 'log', payload: `異常: ${name} 最終投票取得失敗: ${error.message}` });
-      finalVotes.push({ name, vote: '否決', statement: `エラー: ${error.message}` });
-    }
-  }
+      return voteResult;
+    },
+    { label: 'FINAL_VOTE' }
+  );
   
   broadcast({ type: 'log', payload: `検証: 全最終投票収集完了: ${JSON.stringify(finalVotes)}` });
   if (aborted(myRunId)) return;
@@ -446,11 +466,13 @@ async function getCurrentStances(agenda, history, myRunId) {
   if (aborted(myRunId)) return;
   
   broadcast({ type: 'log', payload: '各人格の現在の立場を確認中...' });
-  broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
+  broadcast({ type: 'status', payload: { thinking: MAGI_NAMES } });
   
-  const stances = await Promise.all(
-    Object.keys(personalities).map(name => getMagiCurrentStance(name, personalities[name], agenda, history))
-  ).catch(() => []);
+  const stances = await balancedMap(
+    MAGI_NAMES,
+    name => getMagiCurrentStance(name, personalities[name], agenda, history),
+    { label: 'STANCE_CHECK' }
+  );
   
   // 現在の立場を投票として表示（AI判定結果を明示）
   (stances || []).forEach(stance => {
@@ -502,10 +524,12 @@ async function runForcedIndividualDialogue(agenda, myRunId) {
 }
 
 async function runGroupDiscussion(agenda, instruction, myRunId) {
-  broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
-  const responses = await Promise.all(
-    Object.keys(personalities).map(name => getMagiResponse(name, personalities[name], agenda, instruction, conversationHistory))
-  ).catch(() => []);
+  broadcast({ type: 'status', payload: { thinking: MAGI_NAMES } });
+  const responses = await balancedMap(
+    MAGI_NAMES,
+    name => getMagiResponse(name, personalities[name], agenda, instruction, conversationHistory),
+    { label: 'GROUP_DISCUSSION' }
+  );
   (responses || []).forEach(res => {
     if (res && res.text) {
       // 内部履歴は効率的な形式で記録
@@ -543,7 +567,8 @@ Example: "可決: この提案は技術的に実現可能であり..."
 Example: "否決: この提案にはリスクが大きすぎるため..."`;
   
   try {
-    const response = await fetch(AI_CONFIG.url, {
+  const endpoint = AI_CONFIG.urlFor(name);
+  const response = await fetch(endpoint, {
       method: "POST", 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -638,7 +663,8 @@ Response format: ACTION,TARGET`;
   
   try {
     broadcast({ type: 'log', payload: `検証: ${name} 次回動作API要求送信` });
-    const response = await fetch(AI_CONFIG.url, {
+  const endpoint = AI_CONFIG.urlFor(name);
+  const response = await fetch(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "local-model",
@@ -699,7 +725,8 @@ CRITICAL: Always respond in clean, proper Japanese without any special formattin
   const userPrompt = `AGENDA: "${agenda}". CONTEXT:\n${history}\n\nINSTRUCTION: ${instruction}\n\nRespond in clear Japanese. No special formatting or markup allowed.`;
   
   try {
-    const response = await fetch(AI_CONFIG.url, {
+  const endpoint = AI_CONFIG.urlFor(name);
+  const response = await fetch(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "local-model",
@@ -771,10 +798,11 @@ OR
 Important: Complete your reasoning fully. Do not cut off mid-sentence.
 Start your response NOW with either "可決:" or "否決:" and provide complete reasoning.`;
   
-  broadcast({ type: 'log', payload: `検証: ${name} API要求送信先 ${AI_CONFIG.url}` });
+  const endpoint = AI_CONFIG.urlFor(name);
+  broadcast({ type: 'log', payload: `検証: ${name} API要求送信先 ${endpoint}` });
   
   try {
-    const response = await fetch(AI_CONFIG.url, {
+  const response = await fetch(endpoint, {
       method: "POST", 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -910,6 +938,47 @@ Start your response NOW with either "可決:" or "否決:" and provide complete 
     return errorResult;
   }
 }
+function withTimeout(promise, ms, label = 'operation') {
+  if (!ms || Number.isNaN(ms) || ms <= 0) return promise;
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+  });
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    timeoutPromise
+  ]);
+}
+
+async function balancedMap(names, asyncFn, { label = 'balanced', timeoutMs } = {}) {
+  const tasks = names.map(async name => {
+    const start = Date.now();
+    try {
+      const execution = Promise.resolve().then(() => asyncFn(name));
+      const value = await withTimeout(execution, timeoutMs, `${label}:${name}`);
+      const duration = Date.now() - start;
+      return { name, status: 'fulfilled', value, duration };
+    } catch (error) {
+      const duration = Date.now() - start;
+      return { name, status: 'rejected', reason: error, duration };
+    }
+  });
+
+  const settled = await Promise.all(tasks);
+  const summary = settled.map(item => ({ name: item.name, status: item.status, ms: item.duration }));
+  log('DEBUG', `BALANCE ${label}`, { summary });
+
+  return settled.map(item => {
+    if (item.status === 'fulfilled') {
+      return item.value;
+    }
+    log('ERROR', `BALANCE ${label} failure`, { name: item.name, error: item.reason?.message });
+    return null;
+  });
+}
+
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 // --- Server and Application Startup ---

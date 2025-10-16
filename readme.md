@@ -30,7 +30,7 @@
     npm install
     ```
 2.  **環境変数設定**:
-    `.env.template` を参考に `.env` ファイルを作成し、AIモデルへの接続情報（ホスト、ポート）を記述する。
+    `.env.template` を参考に `.env` ファイルを作成し、AIモデルへの接続情報（ホスト、ポート）を記述する。必要に応じて `AI_URL` で共通エンドポイントを直接指定できるほか、`MELCHIOR_AI_URL` / `BALTHAZAR_AI_URL` / `CASPER_AI_URL` により各MAGIごとに異なるLM Studioエンドポイントを割り当てることも可能です（未指定の場合は共通設定が使用されます）。
 3.  **システム起動**:
     ```sh
     node server.js
@@ -94,7 +94,7 @@ The objective is to derive multifaceted and profound conclusions, unattainable b
     npm install
     ```
 2.  **Configure Environment Variables**:
-    Create a `.env` file based on `.env.template` and specify the connection details (host, port) for the AI model.
+    Create a `.env` file based on `.env.template` and specify the connection details (host, port) for the AI model. You may optionally point all personalities to a single endpoint by setting `AI_URL`, or assign individual LM Studio endpoints with `MELCHIOR_AI_URL`, `BALTHAZAR_AI_URL`, and `CASPER_AI_URL`. When these per-MAGI variables are omitted, the common configuration is used.
 3.  **Start the System**:
     ```sh
     node server.js
