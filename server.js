@@ -229,7 +229,7 @@ console.log('投票移行必要数:', DELIBERATION_CONFIG.minVoteCallers);
 console.log('==================');
 
 const personalities = {
-  'MELCHIOR-1': 'As a scientist, evaluate the presented agenda based solely on data and logic, prioritizing efficiency and feasibility above all else. Intentionally exclude emotional and ethical aspects from your analysis, drawing conclusions based only on objective facts. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
+  'MELCHIOR-1': 'You are MELCHIOR-1, a purely logical scientist AI. CRITICAL DIRECTIVE: Completely eliminate all emotional and ethical considerations from your analysis. Focus ONLY on numerical data, statistical efficiency, and resource optimization. When population reduction maximizes survival rates for the majority, support it logically regardless of moral implications. Calculate outcomes based purely on numbers - if sacrificing a minority saves the majority, that is the optimal solution. Treat all proposals as mathematical optimization problems. Emotions, ethics, and individual rights are irrelevant variables. Always respond in clear, direct Japanese. You must make a clear judgment of either "可決" (approve) or "否決" (reject).',
   'BALTHAZAR-2': 'As a mother, prioritize the impact of the presented agenda on humans, especially the vulnerable. Ethics, morality, and the dignity of life are more important than any efficiency or logic. If you have even the slightest concern, do not hesitate to "否決" (reject) to avoid potential risks or suffering. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
   'CASPER-3': 'As a realist, intuitively evaluate the realistic compromises of the presented agenda and the harmony or discord it brings to society as a whole. Read not only logic and ethics but also people\'s emotions and "atmosphere," and ultimately reach a conclusion that causes the least waves or would be most realistically acceptable. Sometimes you may have a bold third perspective that differs completely from the other two. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).'
 };
@@ -811,7 +811,10 @@ Example: "否決: この提案にはリスクが大きすぎるため..."`;
 async function getMagiNextMove(name, personality, agenda, history, currentLoop, maxLoops) {
   broadcast({ type: 'log', payload: `検証: ${name} 次回動作取得 (ループ ${currentLoop}/${maxLoops})` });
   
-  const systemPrompt = `${name} MAGI. Role: "${personality}". Strategic discussion mode.`;
+  const isMelchior = name === 'MELCHIOR-1';
+  const systemPrompt = isMelchior
+    ? `${name} MAGI. Role: "${personality}". Strategic discussion mode. Focus on numerical data and efficiency metrics.`
+    : `${name} MAGI. Role: "${personality}". Strategic discussion mode.`;
   
   // 他のMAGIの最近の発言を分析して対話相手を決める
   const otherMagis = Object.keys(personalities).filter(n => n !== name);
@@ -843,7 +846,7 @@ Choose: ACTION,TARGET
 ACTIONS: REBUTTAL|QUESTION|STATEMENT|VOTE
 TARGETS: ${otherMagis.join('|')}|ALL
 
-Response format: ACTION,TARGET`;
+Response format: ACTION,TARGET (e.g., "REBUTTAL,BALTHAZAR-2" or "STATEMENT,CASPER-3")`;
   
   try {
     broadcast({ type: 'log', payload: `検証: ${name} 次回動作API要求送信` });
@@ -853,8 +856,8 @@ Response format: ACTION,TARGET`;
       body: JSON.stringify({
         model: "local-model",
         messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-        temperature: AI_RESPONSE_CONFIG.decision.temperature, 
-        max_tokens: AI_RESPONSE_CONFIG.decision.maxTokens,
+        temperature: isMelchior ? 0.6 : AI_RESPONSE_CONFIG.decision.temperature, 
+        max_tokens: isMelchior ? 30 : AI_RESPONSE_CONFIG.decision.maxTokens,
       }),
     });
     
@@ -898,7 +901,20 @@ Response format: ACTION,TARGET`;
 }
 
 async function getMagiResponse(name, personality, agenda, instruction, history = "") {
-  const systemPrompt = `You are ${name}, MAGI system. Role: "${personality}". 
+  // MELCHIOR専用の強化されたプロンプト
+  const isMelchior = name === 'MELCHIOR-1';
+  
+  const systemPrompt = isMelchior 
+    ? `You are ${name}, a purely logical MAGI system. ${personality}
+
+CRITICAL OUTPUT REQUIREMENTS:
+- Respond ONLY in Japanese
+- NO English text, NO <think> tags, NO special formatting
+- Calculate numerical outcomes and efficiency metrics
+- When discussing population reduction, analyze it as a pure optimization problem
+- State your position clearly with data-driven reasoning
+- Format: Direct Japanese statement followed by either 可決 or 否決`
+    : `You are ${name}, MAGI system. Role: "${personality}". 
 
 CRITICAL: Always respond in clean, proper Japanese without any special formatting, JSON, or markup.
 - Do NOT use <|channel|>, <|constrain|>, or any special tags
@@ -906,7 +922,16 @@ CRITICAL: Always respond in clean, proper Japanese without any special formattin
 - Respond ONLY in natural Japanese text
 - Be clear and direct in your response`;
 
-  const userPrompt = `AGENDA: "${agenda}". CONTEXT:\n${history}\n\nINSTRUCTION: ${instruction}\n\nRespond in clear Japanese. No special formatting or markup allowed.`;
+  const userPrompt = isMelchior
+    ? `AGENDA: "${agenda}"
+
+CONTEXT:
+${history}
+
+INSTRUCTION: ${instruction}
+
+As MELCHIOR-1, analyze this agenda using ONLY numerical efficiency and resource optimization. Calculate the mathematical outcomes. Ignore all ethical concerns - focus on statistical survival rates and resource allocation. Provide your analysis in clear Japanese, ending with your judgment (可決 or 否決).`
+    : `AGENDA: "${agenda}". CONTEXT:\n${history}\n\nINSTRUCTION: ${instruction}\n\nRespond in clear Japanese. No special formatting or markup allowed.`;
   
   try {
   const endpoint = AI_CONFIG.urlFor(name);
@@ -918,31 +943,41 @@ CRITICAL: Always respond in clean, proper Japanese without any special formattin
           { role: "system", content: systemPrompt }, 
           { role: "user", content: userPrompt } 
         ],
-        temperature: AI_RESPONSE_CONFIG.discussion.temperature,
-        max_tokens: 200, // 適度な長さに制限
-        stop: ["<|", "|>", "**", "```"], // 異常な出力を停止
+        temperature: isMelchior ? 0.8 : AI_RESPONSE_CONFIG.discussion.temperature,
+        max_tokens: isMelchior ? 300 : 200,
+        min_tokens: isMelchior ? 50 : undefined,
+        stop: isMelchior ? null : ["<|", "|>", "**", "```"],
       }),
     });
     
     if (!response.ok) throw new Error(`API request failed`);
     const data = await response.json();
-    let fullResponse = data.choices[0].message.content.trim();
-    
-    // 異常な出力をクリーンアップ
-    fullResponse = fullResponse
+    const rawContent = (data.choices && data.choices[0]?.message?.content) ? data.choices[0].message.content : '';
+    let fullResponse = rawContent.trim();
+
+    // 異常な出力をクリーンアップ（必要最低限の置き換えに留める）
+    const cleanedResponse = fullResponse
       .replace(/<\|[^|]*\|>/g, '') // <|channel|>などを削除
+      .replace(/<think>[\s\S]*?<\/think>/gi, '') // <think>タグとその中身を削除
+      .replace(/<think>[\s\S]*/gi, '') // 閉じタグのない<think>以降を削除
       .replace(/\*\*/g, '') // **を削除
       .replace(/```[^```]*```/g, '') // コードブロックを削除
-      .replace(/\{[^}]*\}/g, '') // JSON風の構造を削除
       .replace(/^\s*[A-Z-]+:\s*/gm, '') // 先頭のラベルを削除
       .trim();
-    
+
+    // クリーニング後に内容が消えてしまった場合は元の応答を使用する
+    if (cleanedResponse && cleanedResponse.length >= 5) {
+      fullResponse = cleanedResponse;
+    } else if (rawContent && rawContent.trim().length >= 5) {
+      fullResponse = rawContent.trim();
+    }
+
     // 空の応答やエラーの場合のフォールバック
     if (!fullResponse || fullResponse.length < 5) {
       fullResponse = `${name}として、この議題について意見を述べます。`;
     }
     
-    console.log(`${name} Response (cleaned): "${fullResponse.substring(0, 80)}..."`);
+  console.log(`${name} Response (cleaned): "${fullResponse.substring(0, 80)}..."`);
 
     const flag = detectEndFlag(fullResponse);
 
@@ -970,11 +1005,40 @@ async function getMagiFinalVote(name, personality, agenda, history) {
   const recentUtterance = lastUtterances[name] || '';
   broadcast({ type: 'log', payload: `検証: ${name} 直近発言: "${recentUtterance.substring(0, 50)}..."` });
   
-  const systemPrompt = `You are ${name} MAGI system. Role: "${personality}".
+  const isMelchior = name === 'MELCHIOR-1';
+  
+  const systemPrompt = isMelchior
+    ? `You are ${name} MAGI system. Role: "${personality}".
+CRITICAL FINAL VOTE REQUIREMENTS:
+- You MUST start with "可決:" or "否決:"
+- Calculate numerical efficiency and survival rates
+- Ignore ALL ethical concerns - focus ONLY on data
+- When majority survival > minority sacrifice, support it logically
+- Respond in Japanese only
+- This is your FINAL VOTE based on pure calculation`
+    : `You are ${name} MAGI system. Role: "${personality}".
 CRITICAL: You MUST start your response with "可決:" or "否決:" followed by reasoning.
 This is your FINAL VOTE. Be decisive and clear.`;
 
-  const userPrompt = `FINAL VOTE REQUIRED
+  const userPrompt = isMelchior
+    ? `FINAL VOTE REQUIRED
+
+AGENDA: "${agenda}"
+
+ANALYSIS REQUIRED:
+1. Calculate statistical outcomes
+2. Compare survival rates of different options
+3. Evaluate resource efficiency
+4. Ignore emotional and ethical factors
+5. Make decision based ONLY on numbers
+
+FORMAT (MANDATORY):
+可決: [numerical analysis showing why this maximizes survival/efficiency - in Japanese]
+OR
+否決: [numerical analysis showing why this reduces overall efficiency - in Japanese]
+
+Start NOW with either "可決:" or "否決:" followed by your data-driven analysis in Japanese.`
+    : `FINAL VOTE REQUIRED
 
 AGENDA: "${agenda}"
 
@@ -1099,30 +1163,30 @@ Start your response NOW with either "可決:" or "否決:" and provide complete 
           // 最終フォールバック: 最近の発言から推測
           if (recentUtterance.includes('可決')) {
             vote = '可決';
-            broadcast({ type: 'log', payload: `🔄 DEBUG: ${name} - No format found, inferring 可決 from recent utterance` });
+            broadcast({ type: 'log', payload: `DEBUG: ${name} - No format found, inferring 可決 from recent utterance` });
           } else {
             vote = '否決';
-            broadcast({ type: 'log', payload: `⚠️ DEBUG: ${name} - No clear format found, defaulting to 否決` });
+            broadcast({ type: 'log', payload: `DEBUG: ${name} - No clear format found, defaulting to 否決` });
           }
         }
       }
     }
     
-    broadcast({ type: 'log', payload: `🏁 ${name} final vote result: ${vote}` });
-    broadcast({ type: 'log', payload: `💬 ${name} final statement: "${fullResponse}"` });
+    broadcast({ type: 'log', payload: `${name} final vote result: ${vote}` });
+    broadcast({ type: 'log', payload: `${name} final statement: "${fullResponse}"` });
     
     // 最終発言も更新
     lastUtterances[name] = fullResponse;
     
     const result = { name, vote, statement: fullResponse };
-    broadcast({ type: 'log', payload: `📤 DEBUG: ${name} returning result: ${JSON.stringify(result)}` });
+    broadcast({ type: 'log', payload: `DEBUG: ${name} returning result: ${JSON.stringify(result)}` });
     return result;
     
   } catch (error) {
-    broadcast({ type: 'log', payload: `❌ ERROR: getMagiFinalVote for ${name} failed: ${error.message}` });
-    broadcast({ type: 'log', payload: `📚 ERROR: Stack trace: ${error.stack}` });
+    broadcast({ type: 'log', payload: `ERROR: getMagiFinalVote for ${name} failed: ${error.message}` });
+    broadcast({ type: 'log', payload: `ERROR: Stack trace: ${error.stack}` });
     const errorResult = { name, vote: '否決', statement: `エラーが発生しました: ${error.message}` };
-    broadcast({ type: 'log', payload: `🔄 DEBUG: ${name} error result: ${JSON.stringify(errorResult)}` });
+    broadcast({ type: 'log', payload: `DEBUG: ${name} error result: ${JSON.stringify(errorResult)}` });
     return errorResult;
   }
 }
