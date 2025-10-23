@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const { WebSocketServer } = require('ws');
 const { spawn } = require('child_process');
 const electron = require('electron');
@@ -13,6 +14,163 @@ const MAGI_ENV_URL_KEYS = {
   'BALTHAZAR-2': 'BALTHAZAR_AI_URL',
   'CASPER-3': 'CASPER_AI_URL'
 };
+
+const CONVERSATION_DB_PATH = path.join(__dirname, 'convert.db');
+
+const createEmptyConversationState = (agenda = '') => ({
+  agenda,
+  history: [],
+  endDiscussion: {},
+  lastUpdated: null
+});
+
+const conversationStore = {
+  state: createEmptyConversationState(),
+
+  load() {
+    if (!fs.existsSync(CONVERSATION_DB_PATH)) {
+      this.state = createEmptyConversationState();
+      return this.state;
+    }
+
+    try {
+      const raw = fs.readFileSync(CONVERSATION_DB_PATH, 'utf8').trim();
+      if (!raw) {
+        this.state = createEmptyConversationState();
+      } else {
+        const parsed = JSON.parse(raw);
+        this.state = {
+          agenda: parsed.agenda || '',
+          history: Array.isArray(parsed.history) ? parsed.history : [],
+          endDiscussion: parsed.endDiscussion || {},
+          lastUpdated: parsed.lastUpdated || null
+        };
+      }
+    } catch (error) {
+      console.error('Failed to load conversation store. Falling back to empty state.', error);
+      this.state = createEmptyConversationState();
+    }
+
+    return this.state;
+  },
+
+  save() {
+    try {
+      fs.writeFileSync(CONVERSATION_DB_PATH, JSON.stringify(this.state, null, 2), 'utf8');
+    } catch (error) {
+      console.error('Failed to save conversation store.', error);
+    }
+  },
+
+  initialize(agenda) {
+    this.state = createEmptyConversationState(agenda);
+    this.state.lastUpdated = new Date().toISOString();
+    this.save();
+  },
+
+  recordUtterance(entry) {
+    if (!this.state || !Array.isArray(this.state.history)) {
+      this.state = createEmptyConversationState(this.state?.agenda || '');
+    }
+
+    const normalized = {
+      ...entry,
+      timestamp: new Date().toISOString()
+    };
+
+    this.state.history.push(normalized);
+    this.state.lastUpdated = normalized.timestamp;
+    this.save();
+  },
+
+  reset() {
+    this.state = createEmptyConversationState();
+    this.state.lastUpdated = new Date().toISOString();
+    this.save();
+  }
+};
+
+let conversationHistory = '';
+let lastUtterances = {};
+let activeRunId = 0;
+let runSeq = 0;
+let abortRequested = false;
+
+const endDiscussionFlags = new Map();
+
+function refreshConversationCache() {
+  const { agenda, history, endDiscussion } = conversationStore.state;
+  const lines = [];
+
+  if (agenda) {
+    lines.push(`AGENDA: "${agenda}"`);
+  }
+
+  lastUtterances = {};
+  if (Array.isArray(history)) {
+    history.forEach(entry => {
+      if (!entry || !entry.name) return;
+      const content = entry.internal || entry.text || '';
+      if (!content) return;
+      lines.push(`${entry.name}: ${content}`);
+      if (entry.text) {
+        lastUtterances[entry.name] = entry.text;
+      }
+    });
+  }
+
+  conversationHistory = lines.length ? `${lines.join('\n')}\n` : '';
+
+  endDiscussionFlags.clear();
+  if (endDiscussion && typeof endDiscussion === 'object') {
+    Object.entries(endDiscussion).forEach(([name, wantsEnd]) => {
+      if (wantsEnd) {
+        endDiscussionFlags.set(name, true);
+      }
+    });
+  }
+}
+
+function updateEndFlag(name, wantsEnd) {
+  if (!MAGI_NAMES.includes(name)) return;
+
+  if (wantsEnd) {
+    endDiscussionFlags.set(name, true);
+  } else {
+    endDiscussionFlags.delete(name);
+  }
+
+  conversationStore.state.endDiscussion = conversationStore.state.endDiscussion || {};
+  if (wantsEnd) {
+    conversationStore.state.endDiscussion[name] = true;
+  } else {
+    delete conversationStore.state.endDiscussion[name];
+  }
+  conversationStore.state.lastUpdated = new Date().toISOString();
+  conversationStore.save();
+}
+
+function shouldEndDiscussion() {
+  let votesToEnd = 0;
+  MAGI_NAMES.forEach(name => {
+    if (endDiscussionFlags.has(name)) {
+      votesToEnd += 1;
+    }
+  });
+  return votesToEnd >= 2;
+}
+
+function resetEndDiscussionState() {
+  endDiscussionFlags.clear();
+  if (conversationStore.state) {
+    conversationStore.state.endDiscussion = {};
+    conversationStore.state.lastUpdated = new Date().toISOString();
+    conversationStore.save();
+  }
+}
+
+conversationStore.load();
+refreshConversationCache();
 
 // AI設定
 const AI_CONFIG = {
@@ -31,25 +189,25 @@ const AI_CONFIG = {
 
 // 討論設定
 const DELIBERATION_CONFIG = {
-  timeout: parseInt(process.env.DELIBERATION_TIMEOUT) * 1000 || 150000, // 秒からミリ秒に変換
-  maxLoops: parseInt(process.env.MAX_DISCUSSION_LOOPS) || 6,
-  minVoteCallers: parseInt(process.env.MIN_VOTE_CALLERS) || 2,
-  responseDelay: parseInt(process.env.RESPONSE_DELAY) || 500,
-  voteDelay: parseInt(process.env.VOTE_DELAY) || 400
+  timeout: parseInt(process.env.DELIBERATION_TIMEOUT, 10) * 1000 || 150000,
+  maxLoops: parseInt(process.env.MAX_DISCUSSION_LOOPS, 10) || 6,
+  minVoteCallers: parseInt(process.env.MIN_VOTE_CALLERS, 10) || 2,
+  responseDelay: parseInt(process.env.RESPONSE_DELAY, 10) || 500,
+  voteDelay: parseInt(process.env.VOTE_DELAY, 10) || 400
 };
 
 // AI応答設定
 const AI_RESPONSE_CONFIG = {
   decision: {
     temperature: parseFloat(process.env.DECISION_TEMPERATURE) || 0.5,
-    maxTokens: parseInt(process.env.DECISION_MAX_TOKENS) || 20
+    maxTokens: parseInt(process.env.DECISION_MAX_TOKENS, 10) || 20
   },
   discussion: {
     temperature: parseFloat(process.env.DISCUSSION_TEMPERATURE) || 0.7
   },
   vote: {
     temperature: parseFloat(process.env.VOTE_TEMPERATURE) || 0.1,
-    maxTokens: parseInt(process.env.VOTE_MAX_TOKENS) || 5
+    maxTokens: parseInt(process.env.VOTE_MAX_TOKENS, 10) || 5
   }
 };
 
@@ -70,7 +228,13 @@ console.log('最大ループ数:', DELIBERATION_CONFIG.maxLoops);
 console.log('投票移行必要数:', DELIBERATION_CONFIG.minVoteCallers);
 console.log('==================');
 
-const PORT = 3000;
+const personalities = {
+  'MELCHIOR-1': 'As a scientist, evaluate the presented agenda based solely on data and logic, prioritizing efficiency and feasibility above all else. Intentionally exclude emotional and ethical aspects from your analysis, drawing conclusions based only on objective facts. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
+  'BALTHAZAR-2': 'As a mother, prioritize the impact of the presented agenda on humans, especially the vulnerable. Ethics, morality, and the dignity of life are more important than any efficiency or logic. If you have even the slightest concern, do not hesitate to "否決" (reject) to avoid potential risks or suffering. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
+  'CASPER-3': 'As a realist, intuitively evaluate the realistic compromises of the presented agenda and the harmony or discord it brings to society as a whole. Read not only logic and ethics but also people\'s emotions and "atmosphere," and ultimately reach a conclusion that causes the least waves or would be most realistically acceptable. Sometimes you may have a bold third perspective that differs completely from the other two. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).'
+};
+
+const PORT = parseInt(process.env.PORT, 10) || 3000;
 
 // --- Express Server Setup ---
 const app = express();
@@ -80,78 +244,63 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-// ====== ラン管理／緊急停止 ======
-let activeRunId = 0;        // 進行中ランのID（0=なし）
-let runSeq = 0;             // ランID採番
-let abortRequested = false; // 緊急停止フラグ
-
 app.post('/deliberate', async (req, res) => {
   const { agenda } = req.body;
   if (!agenda) return res.status(400).send({ error: 'Agenda is required' });
-  // 新しいランを開始
+
   activeRunId = ++runSeq;
   abortRequested = false;
   res.status(202).send({ message: 'Deliberation started', runId: activeRunId });
+
   runMagiDeliberation(agenda, activeRunId).catch(err => {
     log('ERROR', 'runMagiDeliberation exception', { message: err?.message });
   });
 });
 
-// ★ AI判定によるスタンス確認API - UI側の色変更で使用可能
 app.post('/check-stance', async (req, res) => {
   const { agenda, name, utterance, history } = req.body;
   if (!agenda || !name) {
     return res.status(400).send({ error: 'Agenda and name are required' });
   }
-  
+
   try {
-    // AI自身に判定してもらう
     const personality = personalities[name];
     if (!personality) {
       return res.status(400).send({ error: 'Invalid MAGI name' });
     }
-    
-    const systemPrompt = `You are ${name} MAGI system. Role: "${personality}". 
-Return your stance as either "可決" or "否決" only.`;
-    
-    const userPrompt = `STANCE_API_CHECK
-AGENDA: "${agenda}"
-RECENT_STATEMENT: "${utterance || ''}"
-HISTORY: ${history || ''}
-Your current stance (可決 or 否決):`;
-    
-  const endpoint = AI_CONFIG.urlFor(name);
-  const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+
+    const systemPrompt = `You are ${name} MAGI system. Role: "${personality}".\nReturn your stance as either "可決" or "否決" only.`;
+
+    const userPrompt = `STANCE_API_CHECK\nAGENDA: "${agenda}"\nRECENT_STATEMENT: "${utterance || ''}"\nHISTORY: ${history || ''}\nYour current stance (可決 or 否決):`;
+
+    const endpoint = AI_CONFIG.urlFor(name);
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: "local-model",
+        model: 'local-model',
         messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
         ],
         temperature: 0.1,
-        max_tokens: 5,
-      }),
+        max_tokens: 5
+      })
     });
-    
-  if (!response.ok) throw new Error(`AI API failed`);
+
+    if (!response.ok) throw new Error('AI API failed');
     const data = await response.json();
     const rawStance = data.choices[0].message.content.trim();
-    
     const stance = rawStance.includes('可決') ? '可決' : '否決';
     res.json({ name, stance, raw: rawStance });
-    
   } catch (error) {
     console.error('Stance check API error:', error);
     res.status(500).send({ error: 'Failed to check stance' });
   }
 });
 
-// ★ 緊急停止：現在のランを中断
 app.post('/abort', (req, res) => {
   abortRequested = true;
-  // 以後のチェックで停止させる。念のため無効なIDへ飛ばす
   activeRunId = 0;
   log('INFO', 'ABORT requested');
   broadcast({ type: 'log', payload: '*** 緊急停止が要求されました。審議を中断します。' });
@@ -166,7 +315,10 @@ let activeSocket = null;
 wss.on('connection', (ws, req) => {
   log('INFO', 'WS client connected', { ip: req.socket.remoteAddress || '' });
   activeSocket = ws;
-  ws.on('close', () => { activeSocket = null; log('INFO', 'WS client closed'); });
+  ws.on('close', () => {
+    activeSocket = null;
+    log('INFO', 'WS client closed');
+  });
 });
 
 function broadcast(data) {
@@ -174,6 +326,296 @@ function broadcast(data) {
     activeSocket.send(JSON.stringify(data));
   }
 }
+async function runMagiDeliberation(agenda, myRunId) {
+  if (aborted(myRunId)) return;
+
+  const startTime = Date.now();
+  const timeLimit = DELIBERATION_CONFIG.timeout;
+  let endRequested = false;
+  let discussionActive = true;
+
+  conversationStore.initialize(agenda);
+  refreshConversationCache();
+  resetEndDiscussionState();
+  lastUtterances = {};
+
+  broadcast({ type: 'log', payload: `議題受信: ${agenda}` });
+  broadcast({ type: 'clear' });
+
+  if (aborted(myRunId)) return;
+
+  const checkForEarlyTermination = stage => {
+    if (shouldEndDiscussion()) {
+      broadcast({ type: 'log', payload: `${stage}で二名以上から討論終了宣言がありました。最終投票へ移行します...` });
+      endRequested = true;
+      discussionActive = false;
+      return true;
+    }
+    return false;
+  };
+
+  broadcast({ type: 'log', payload: `第1次討論: 初期意見陳述` });
+  await runGroupDiscussion(agenda, `Provide your initial analysis of this agenda. State your position clearly and end with either "可決" or "否決".`, myRunId);
+  if (aborted(myRunId)) return;
+  checkForEarlyTermination('初期意見陳述フェーズ');
+
+  if (discussionActive) {
+    broadcast({ type: 'log', payload: `第1.5次討論: 個別意見交換フェーズ` });
+    await runForcedIndividualDialogue(agenda, myRunId);
+    if (aborted(myRunId)) return;
+    checkForEarlyTermination('個別対話フェーズ');
+  }
+
+  let loopCount = 0;
+  const maxLoops = DELIBERATION_CONFIG.maxLoops;
+
+  while (discussionActive && !aborted(myRunId) && loopCount < maxLoops) {
+    loopCount++;
+
+    if (Date.now() - startTime > timeLimit) {
+      broadcast({ type: 'log', payload: `時間制限のため最終投票に移行します...` });
+      break;
+    }
+
+    broadcast({ type: 'log', payload: `第${loopCount + 1}次討論: 現在の立場確認中...` });
+    await getCurrentStances(agenda, conversationHistory, myRunId);
+    if (aborted(myRunId)) return;
+
+    broadcast({ type: 'log', payload: `検証: ループ ${loopCount}/${maxLoops} 完了` });
+    if (loopCount >= maxLoops) {
+      broadcast({ type: 'log', payload: `⏰ DEBUG: Maximum loops (${maxLoops}) reached, forcing final vote` });
+      broadcast({ type: 'log', payload: `最大討論回数(${maxLoops})に達したため最終投票に移行します...` });
+      break;
+    }
+
+    broadcast({ type: 'log', payload: `各人格の次の行動を決定中...` });
+    broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
+
+    broadcast({ type: 'log', payload: `🤔 DEBUG: Getting next moves for all MAGIs...` });
+    const decisions = await balancedMap(
+      MAGI_NAMES,
+      name => getMagiNextMove(name, personalities[name], agenda, conversationHistory, loopCount, maxLoops),
+      { label: 'NEXT_MOVE' }
+    );
+
+    broadcast({ type: 'log', payload: `検証: 全判定受信完了: ${JSON.stringify(decisions)}` });
+    broadcast({ type: 'status', payload: { thinking: [] } });
+    if (aborted(myRunId)) return;
+
+    const voteCallers = (decisions || []).filter(d => d && d.action === 'VOTE');
+    broadcast({ type: 'log', payload: `検証: 投票要求者発見: ${voteCallers.length}名 (${voteCallers.map(v=>v.name).join(', ')})` });
+    broadcast({ type: 'log', payload: `🔢 DEBUG: Minimum vote callers required: ${DELIBERATION_CONFIG.minVoteCallers}` });
+
+    if (voteCallers.length >= DELIBERATION_CONFIG.minVoteCallers) {
+      broadcast({ type: 'log', payload: `${voteCallers.map(v=>v.name).join(', ')}による動議に基づき、最終投票へ移行...` });
+      break;
+    }
+
+    let speakerDecision = null;
+
+    const directDialogue = (decisions || []).filter(d =>
+      d && ['REBUTTAL', 'QUESTION'].includes(d.action) &&
+      d.target !== 'ALL' && d.target !== d.name
+    );
+
+    const individualStatements = (decisions || []).filter(d =>
+      d && d.action === 'STATEMENT' &&
+      d.target !== 'ALL' && d.target !== d.name
+    );
+
+    const generalStatements = (decisions || []).filter(d =>
+      d && d.target === 'ALL'
+    );
+
+    if (directDialogue.length > 0) {
+      speakerDecision = directDialogue[Math.floor(Math.random() * directDialogue.length)];
+      broadcast({ type: 'log', payload: `直接対話: ${speakerDecision.name}が${speakerDecision.target}に${speakerDecision.action}` });
+    } else if (individualStatements.length > 0) {
+      speakerDecision = individualStatements[Math.floor(Math.random() * individualStatements.length)];
+      broadcast({ type: 'log', payload: `個別対話: ${speakerDecision.name}が${speakerDecision.target}に発言` });
+    } else if (generalStatements.length > 0) {
+      speakerDecision = generalStatements[Math.floor(Math.random() * generalStatements.length)];
+      broadcast({ type: 'log', payload: `全体発言: ${speakerDecision.name}が全体に発言` });
+    } else {
+      const speakers = Object.keys(personalities);
+      const randomSpeaker = speakers[Math.floor(Math.random() * speakers.length)];
+      const targets = speakers.filter(s => s !== randomSpeaker);
+      const randomTarget = targets[Math.floor(Math.random() * targets.length)];
+
+      speakerDecision = {
+        name: randomSpeaker,
+        action: 'STATEMENT',
+        target: randomTarget
+      };
+      broadcast({ type: 'log', payload: `強制個別対話: ${randomSpeaker}が${randomTarget}に発言` });
+    }
+
+    const { name: speaker, action, target } = speakerDecision;
+    let instruction = '';
+    let thinkingGroup = [speaker];
+
+    if (target && target !== 'ALL' && target !== speaker) {
+      thinkingGroup.push(target);
+      const targetUtterance = lastUtterances[target] || '（まだ発言なし）';
+
+      if (action === 'REBUTTAL') {
+        instruction = `Direct rebuttal to ${target}. Challenge their position: "${targetUtterance}". As ${speaker}, present your counter-argument in clear Japanese.`;
+      } else if (action === 'QUESTION') {
+        instruction = `Direct question to ${target}. Question their reasoning: "${targetUtterance}". As ${speaker}, ask a pointed question in clear Japanese.`;
+      } else {
+        instruction = `Direct statement to ${target}. Address their position: "${targetUtterance}". As ${speaker}, present your perspective in clear Japanese.`;
+      }
+    } else {
+      instruction = `General statement to everyone. As ${speaker}, share your overall perspective on this agenda in clear Japanese.`;
+    }
+
+    broadcast({ type: 'log', payload: `${speaker}が${target}に対して発言準備中...` });
+    broadcast({ type: 'status', payload: { thinking: thinkingGroup } });
+
+    if (aborted(myRunId)) return;
+
+    const response = await getMagiResponse(speaker, personalities[speaker], agenda, instruction, conversationHistory);
+    if (aborted(myRunId)) return;
+
+    if (response && response.text) {
+      registerMagiUtterance(response);
+      checkForEarlyTermination(`第${loopCount + 1}次討論`);
+    }
+
+    broadcast({ type: 'status', payload: { thinking: [] } });
+    await delay(DELIBERATION_CONFIG.responseDelay);
+
+    if (!discussionActive) {
+      break;
+    }
+  }
+
+  if (aborted(myRunId)) return;
+
+  if (endRequested) {
+    broadcast({ type: 'log', payload: '終了宣言が規定数に達したため、討論を締めくくります。' });
+  }
+
+  broadcast({ type: 'log', payload: '最終投票シーケンスに移行...' });
+  broadcast({ type: 'log', payload: '=== DEBUG: Starting final vote sequence ===' });
+
+  const finalVotes = await balancedMap(
+    MAGI_NAMES,
+    async name => {
+      broadcast({ type: 'log', payload: `検証: ${name} 最終投票取得中...` });
+      const voteResult = await getMagiFinalVote(name, personalities[name], agenda, conversationHistory);
+      broadcast({ type: 'log', payload: `検証: ${name} 投票結果: ${JSON.stringify(voteResult)}` });
+      return voteResult;
+    },
+    { label: 'FINAL_VOTE' }
+  );
+
+  broadcast({ type: 'log', payload: `検証: 全最終投票収集完了: ${JSON.stringify(finalVotes)}` });
+  if (aborted(myRunId)) return;
+
+  broadcast({ type: 'log', payload: '=== 最終投票発言 ===' });
+  finalVotes.forEach(result => {
+    if (result && result.statement) {
+      broadcast({ type: 'log', payload: `検証: ${result.name} 発言送信: "${result.statement.substring(0, 50)}..."` });
+      broadcast({ type: 'discussion', payload: { name: result.name, text: result.statement } });
+    } else {
+      broadcast({ type: 'log', payload: `検証: ${result?.name || 'unknown'} 発言記録なし` });
+    }
+  });
+
+  console.log('=== DEBUG: Raw voting results ===');
+  (finalVotes || []).forEach(vote => {
+    if (vote) {
+      console.log(`DEBUG: ${vote.name} voted: ${vote.vote}`);
+      broadcast({ type: 'vote', payload: vote });
+    } else {
+      console.log(`DEBUG: Invalid vote result: ${vote}`);
+    }
+  });
+  await delay(DELIBERATION_CONFIG.voteDelay);
+  if (aborted(myRunId)) return;
+
+  broadcast({ type: 'log', payload: '=== SYSTEM LOG: 各人格の最終投票結果 ===' });
+  Object.keys(personalities).forEach(name => {
+    const voteResult = (finalVotes || []).find(v => v && v.name === name);
+    const vote = voteResult?.vote || '不明';
+    const finalStatement = voteResult?.statement || lastUtterances[name] || '（発言なし）';
+
+    let personalityJP = '';
+    if (name === 'MELCHIOR-1') personalityJP = '科学者';
+    else if (name === 'BALTHAZAR-2') personalityJP = '母親';
+    else if (name === 'CASPER-3') personalityJP = '現実主義者';
+
+    broadcast({ type: 'log', payload: `${name}(${personalityJP}): 最終判断=${vote}` });
+    broadcast({ type: 'log', payload: `  └ 最終発言: "${finalStatement}"` });
+  });
+
+  const approvedVotes = (finalVotes || []).filter(v => v && v.vote === '可決');
+  const rejectedVotes = (finalVotes || []).filter(v => v && v.vote === '否決');
+
+  console.log('=== DEBUG: Vote counting ===');
+  console.log(`Total finalVotes array: ${JSON.stringify(finalVotes)}`);
+  console.log(`Approved votes: ${JSON.stringify(approvedVotes)}`);
+  console.log(`Rejected votes: ${JSON.stringify(rejectedVotes)}`);
+  console.log(`Approved count: ${approvedVotes.length}, Rejected count: ${rejectedVotes.length}`);
+
+  broadcast({ type: 'log', payload: `投票結果: 可決${approvedVotes.length}票, 否決${rejectedVotes.length}票` });
+
+  if (approvedVotes.length > 0) {
+    broadcast({ type: 'log', payload: `可決した人格: ${approvedVotes.map(v => v.name).join(', ')}` });
+  }
+  if (rejectedVotes.length > 0) {
+    broadcast({ type: 'log', payload: `否決した人格: ${rejectedVotes.map(v => v.name).join(', ')}` });
+  }
+
+  broadcast({ type: 'log', payload: '=================================' });
+
+  const approvedCount = approvedVotes.length;
+  const finalDecision = approvedCount > 1 ? '可決' : '否決';
+  broadcast({ type: 'log', payload: `最終結論: ${finalDecision}` });
+  broadcast({ type: 'final_decision', payload: finalDecision });
+
+  conversationStore.reset();
+  resetEndDiscussionState();
+  refreshConversationCache();
+  lastUtterances = {};
+}
+function detectEndFlag(text) {
+  if (!text) return 'NONE';
+  const normalized = text.replace(/\s/g, '');
+
+  const endPatterns = ['討論を終了', '議論を終了', '終了宣言', '討論終了', '議論を終える', '討論をここで終', '終了したい'];
+  if (endPatterns.some(pattern => normalized.includes(pattern))) {
+    return 'END';
+  }
+
+  const continuePatterns = ['討論を続け', '議論を継続', 'まだ議論を続', '続行したい'];
+  if (continuePatterns.some(pattern => normalized.includes(pattern))) {
+    return 'CONTINUE';
+  }
+
+  return 'NONE';
+}
+
+function registerMagiUtterance({ name, text, internal, flag = 'NONE' }) {
+  if (!name || !text) return;
+
+  const trimmedHistory = conversationHistory.trimEnd();
+  conversationHistory = trimmedHistory
+    ? `${trimmedHistory}\n${name}: ${internal || text}`
+    : `${name}: ${internal || text}`;
+
+  lastUtterances[name] = text;
+
+  if (flag === 'END' || flag === 'CONTINUE') {
+    updateEndFlag(name, flag === 'END');
+  }
+
+  conversationStore.recordUtterance({ name, text, internal, flag });
+  broadcast({ type: 'discussion', payload: { name, text } });
+}
+
+refreshConversationCache();
 
 // ===== ロガー（簡易） =====
 function log(level, msg, meta) {
@@ -182,14 +624,6 @@ function log(level, msg, meta) {
 }
 
 // --- MAGI Deliberation Logic ---
-const personalities = {
-  'MELCHIOR-1': 'As a scientist, evaluate the presented agenda based solely on data and logic, prioritizing efficiency and feasibility above all else. Intentionally exclude emotional and ethical aspects from your analysis, drawing conclusions based only on objective facts. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
-  'BALTHAZAR-2': 'As a mother, prioritize the impact of the presented agenda on humans, especially the vulnerable. Ethics, morality, and the dignity of life are more important than any efficiency or logic. If you have even the slightest concern, do not hesitate to "否決" (reject) to avoid potential risks or suffering. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
-  'CASPER-3': 'As a realist, intuitively evaluate the realistic compromises of the presented agenda and the harmony or discord it brings to society as a whole. Read not only logic and ethics but also people\'s emotions and "atmosphere," and ultimately reach a conclusion that causes the least waves or would be most realistically acceptable. Sometimes you may have a bold third perspective that differs completely from the other two. You must ultimately make a clear judgment of either "可決" (approve) or "否決" (reject).',
-};
-
-let conversationHistory = '';
-let lastUtterances = {};
 let maintenanceMode = false; // メンテナンスモード状態
 
 // メンテナンスモード制御用のAPIエンドポイント
@@ -214,251 +648,6 @@ function debugBroadcast(data) {
 
 function aborted(myRunId) {
   return abortRequested || myRunId !== activeRunId;
-}
-
-async function runMagiDeliberation(agenda, myRunId) {
-  if (aborted(myRunId)) return;
-
-  const startTime = Date.now();
-  const timeLimit = DELIBERATION_CONFIG.timeout;
-
-  conversationHistory = `AGENDA: "${agenda}"\n\n`;
-  lastUtterances = {};
-  broadcast({ type: 'log', payload: `議題受信: ${agenda}` });
-  broadcast({ type: 'clear' });
-
-  if (aborted(myRunId)) return;
-
-  // ステップ1: 全員の初期意見陳述
-  broadcast({ type: 'log', payload: `第1次討論: 初期意見陳述` });
-  await runGroupDiscussion(agenda, `Provide your initial analysis of this agenda. State your position clearly and end with either "可決" or "否決".`, myRunId);
-  if (aborted(myRunId)) return;
-
-  // ステップ1.5: 強制的に個別対話を1ラウンド実行
-  broadcast({ type: 'log', payload: `第1.5次討論: 個別意見交換フェーズ` });
-  await runForcedIndividualDialogue(agenda, myRunId);
-  if (aborted(myRunId)) return;
-
-  // ステップ2: 自律的ディベート・ループ
-  let loopCount = 0;
-  const maxLoops = DELIBERATION_CONFIG.maxLoops;
-
-  while (!aborted(myRunId) && loopCount < maxLoops) {
-    loopCount++;
-    if (Date.now() - startTime > timeLimit) {
-      broadcast({ type: 'log', payload: `時間制限のため最終投票に移行します...` });
-      break;
-    }
-
-    // フェーズ1: 各人格の現在の立場を確認
-    broadcast({ type: 'log', payload: `第${loopCount + 1}次討論: 現在の立場確認中...` });
-    await getCurrentStances(agenda, conversationHistory, myRunId);
-    if (aborted(myRunId)) return;
-
-    // フェーズ2: 強制的に最大ループ数で終了するためのチェック
-    broadcast({ type: 'log', payload: `検証: ループ ${loopCount}/${maxLoops} 完了` });
-    if (loopCount >= maxLoops) {
-      broadcast({ type: 'log', payload: `⏰ DEBUG: Maximum loops (${maxLoops}) reached, forcing final vote` });
-      broadcast({ type: 'log', payload: `最大討論回数(${maxLoops})に達したため最終投票に移行します...` });
-      break;
-    }
-
-    // フェーズ3: 全員が次の行動を意思決定
-    broadcast({ type: 'log', payload: `各人格の次の行動を決定中...` });
-    broadcast({ type: 'status', payload: { thinking: ['MELCHIOR-1', 'BALTHAZAR-2', 'CASPER-3'] } });
-
-    broadcast({ type: 'log', payload: `🤔 DEBUG: Getting next moves for all MAGIs...` });
-    const decisions = await balancedMap(
-      MAGI_NAMES,
-      name => getMagiNextMove(name, personalities[name], agenda, conversationHistory, loopCount, maxLoops),
-      { label: 'NEXT_MOVE' }
-    );
-    
-    broadcast({ type: 'log', payload: `検証: 全判定受信完了: ${JSON.stringify(decisions)}` });
-    broadcast({ type: 'status', payload: { thinking: [] } });
-    if (aborted(myRunId)) return;
-
-    const voteCallers = (decisions || []).filter(d => d && d.action === 'VOTE');
-    broadcast({ type: 'log', payload: `検証: 投票要求者発見: ${voteCallers.length}名 (${voteCallers.map(v=>v.name).join(', ')})` });
-    broadcast({ type: 'log', payload: `🔢 DEBUG: Minimum vote callers required: ${DELIBERATION_CONFIG.minVoteCallers}` });
-    
-    if (voteCallers.length >= DELIBERATION_CONFIG.minVoteCallers) {
-      broadcast({ type: 'log', payload: `${voteCallers.map(v=>v.name).join(', ')}による動議に基づき、最終投票へ移行...` });
-      break;
-    }
-
-    // フェーズ4: 発言者を選び、新しい視点での発言を生成
-    // 個別対話を強く優先する選択ロジック
-    let speakerDecision = null;
-    
-    // 1. 個別対話（REBUTTAL/QUESTION）を最優先
-    const directDialogue = (decisions || []).filter(d => 
-      d && ['REBUTTAL', 'QUESTION'].includes(d.action) && 
-      d.target !== 'ALL' && d.target !== d.name
-    );
-    
-    // 2. 個別向けの発言を次に優先
-    const individualStatements = (decisions || []).filter(d => 
-      d && d.action === 'STATEMENT' && 
-      d.target !== 'ALL' && d.target !== d.name
-    );
-    
-    // 3. 全体向け発言は最後
-    const generalStatements = (decisions || []).filter(d => 
-      d && d.target === 'ALL'
-    );
-    
-    if (directDialogue.length > 0) {
-      speakerDecision = directDialogue[Math.floor(Math.random() * directDialogue.length)];
-      broadcast({ type: 'log', payload: `直接対話: ${speakerDecision.name}が${speakerDecision.target}に${speakerDecision.action}` });
-    } else if (individualStatements.length > 0) {
-      speakerDecision = individualStatements[Math.floor(Math.random() * individualStatements.length)];
-      broadcast({ type: 'log', payload: `個別対話: ${speakerDecision.name}が${speakerDecision.target}に発言` });
-    } else if (generalStatements.length > 0) {
-      speakerDecision = generalStatements[Math.floor(Math.random() * generalStatements.length)];
-      broadcast({ type: 'log', payload: `全体発言: ${speakerDecision.name}が全体に発言` });
-    } else {
-      // フォールバック: 強制的に個別対話を作る
-      const speakers = Object.keys(personalities);
-      const randomSpeaker = speakers[Math.floor(Math.random() * speakers.length)];
-      const targets = speakers.filter(s => s !== randomSpeaker);
-      const randomTarget = targets[Math.floor(Math.random() * targets.length)];
-      
-      speakerDecision = { 
-        name: randomSpeaker, 
-        action: 'STATEMENT', 
-        target: randomTarget 
-      };
-      broadcast({ type: 'log', payload: `強制個別対話: ${randomSpeaker}が${randomTarget}に発言` });
-    }
-
-    const { name: speaker, action, target } = speakerDecision;
-    let instruction = '';
-    let thinkingGroup = [speaker];
-
-    if (target && target !== 'ALL' && target !== speaker) {
-      thinkingGroup.push(target);
-      // 個別対話用の詳細な指示
-      const targetPersonality = personalities[target];
-      const targetUtterance = lastUtterances[target] || '（まだ発言なし）';
-      
-      if (action === 'REBUTTAL') {
-        instruction = `Direct rebuttal to ${target}. Challenge their position: "${targetUtterance}". As ${speaker}, present your counter-argument in clear Japanese.`;
-      } else if (action === 'QUESTION') {
-        instruction = `Direct question to ${target}. Question their reasoning: "${targetUtterance}". As ${speaker}, ask a pointed question in clear Japanese.`;
-      } else {
-        instruction = `Direct statement to ${target}. Address their position: "${targetUtterance}". As ${speaker}, present your perspective in clear Japanese.`;
-      }
-    } else {
-      instruction = `General statement to everyone. As ${speaker}, share your overall perspective on this agenda in clear Japanese.`;
-    }
-
-    broadcast({ type: 'log', payload: `${speaker}が${target}に対して発言準備中...` });
-    broadcast({ type: 'status', payload: { thinking: thinkingGroup } });
-
-    if (aborted(myRunId)) return;
-
-    const response = await getMagiResponse(speaker, personalities[speaker], agenda, instruction, conversationHistory);
-    if (aborted(myRunId)) return;
-
-    if (response.text) {
-      // 内部履歴は効率的形式、表示は日本語
-      conversationHistory += `${response.name}: ${response.internal || response.text}\n`;
-      lastUtterances[response.name] = response.text;
-      broadcast({ type: 'discussion', payload: { name: response.name, text: response.text } });
-    }
-    broadcast({ type: 'status', payload: { thinking: [] } });
-    await delay(DELIBERATION_CONFIG.responseDelay);
-  }
-
-  if (aborted(myRunId)) return;
-
-  // ステップ3: 最終投票
-  broadcast({ type: 'log', payload: '最終投票シーケンスに移行...' });
-  broadcast({ type: 'log', payload: '=== DEBUG: Starting final vote sequence ===' });
-  
-  // 各MAGIの最終投票を並列で実行し、結果を揃えて処理
-  const finalVotes = await balancedMap(
-    MAGI_NAMES,
-    async name => {
-      broadcast({ type: 'log', payload: `検証: ${name} 最終投票取得中...` });
-      const voteResult = await getMagiFinalVote(name, personalities[name], agenda, conversationHistory);
-      broadcast({ type: 'log', payload: `検証: ${name} 投票結果: ${JSON.stringify(voteResult)}` });
-      return voteResult;
-    },
-    { label: 'FINAL_VOTE' }
-  );
-  
-  broadcast({ type: 'log', payload: `検証: 全最終投票収集完了: ${JSON.stringify(finalVotes)}` });
-  if (aborted(myRunId)) return;
-
-  // 最終投票の発言内容をUIに表示
-  broadcast({ type: 'log', payload: '=== 最終投票発言 ===' });
-  finalVotes.forEach(result => {
-    if (result && result.statement) {
-      broadcast({ type: 'log', payload: `検証: ${result.name} 発言送信: "${result.statement.substring(0, 50)}..."` });
-      broadcast({ type: 'discussion', payload: { name: result.name, text: result.statement } });
-    } else {
-      broadcast({ type: 'log', payload: `検証: ${result?.name || 'unknown'} 発言記録なし` });
-    }
-  });
-
-  // Debug: 各MAGIの投票結果を即座に表示
-  console.log('=== DEBUG: Raw voting results ===');
-  (finalVotes || []).forEach(vote => {
-    if (vote) {
-      console.log(`DEBUG: ${vote.name} voted: ${vote.vote}`);
-      broadcast({ type: 'vote', payload: vote });
-    } else {
-      console.log(`DEBUG: Invalid vote result: ${vote}`);
-    }
-  });
-  await delay(DELIBERATION_CONFIG.voteDelay);
-  if (aborted(myRunId)) return;
-
-  // ステップ4: 三人の意見のまとめを表示（日本語）
-  broadcast({ type: 'log', payload: '=== SYSTEM LOG: 各人格の最終投票結果 ===' });
-  Object.keys(personalities).forEach(name => {
-    const voteResult = (finalVotes || []).find(v => v && v.name === name);
-    const vote = voteResult?.vote || '不明';
-    const finalStatement = voteResult?.statement || lastUtterances[name] || '（発言なし）';
-    
-    // 日本語での明確な最終まとめ
-    let personalityJP = '';
-    if (name === 'MELCHIOR-1') personalityJP = '科学者';
-    else if (name === 'BALTHAZAR-2') personalityJP = '母親';
-    else if (name === 'CASPER-3') personalityJP = '現実主義者';
-    
-    broadcast({ type: 'log', payload: `${name}(${personalityJP}): 最終判断=${vote}` });
-    broadcast({ type: 'log', payload: `  └ 最終発言: "${finalStatement}"` });
-  });
-  
-  const approvedVotes = (finalVotes || []).filter(v => v && v.vote === '可決');
-  const rejectedVotes = (finalVotes || []).filter(v => v && v.vote === '否決');
-  
-  console.log('=== DEBUG: Vote counting ===');
-  console.log(`Total finalVotes array: ${JSON.stringify(finalVotes)}`);
-  console.log(`Approved votes: ${JSON.stringify(approvedVotes)}`);
-  console.log(`Rejected votes: ${JSON.stringify(rejectedVotes)}`);
-  console.log(`Approved count: ${approvedVotes.length}, Rejected count: ${rejectedVotes.length}`);
-  
-  broadcast({ type: 'log', payload: `投票結果: 可決${approvedVotes.length}票, 否決${rejectedVotes.length}票` });
-  
-  // 各人格の立場を詳しく説明
-  if (approvedVotes.length > 0) {
-    broadcast({ type: 'log', payload: `可決した人格: ${approvedVotes.map(v => v.name).join(', ')}` });
-  }
-  if (rejectedVotes.length > 0) {
-    broadcast({ type: 'log', payload: `否決した人格: ${rejectedVotes.map(v => v.name).join(', ')}` });
-  }
-  
-  broadcast({ type: 'log', payload: '=================================' });
-
-  // 最終結論
-  const approvedCount = approvedVotes.length;
-  const finalDecision = approvedCount > 1 ? '可決' : '否決';
-  broadcast({ type: 'log', payload: `最終結論: ${finalDecision}` });
-  broadcast({ type: 'final_decision', payload: finalDecision });
 }
 
 // --- ヘルパー関数群 ---
@@ -512,10 +701,8 @@ async function runForcedIndividualDialogue(agenda, myRunId) {
     const response = await getMagiResponse(speaker, personalities[speaker], agenda, instruction, conversationHistory);
     if (aborted(myRunId)) return;
     
-    if (response.text) {
-      conversationHistory += `${response.name}: ${response.internal || response.text}\n`;
-      lastUtterances[response.name] = response.text;
-      broadcast({ type: 'discussion', payload: { name: response.name, text: response.text } });
+    if (response && response.text) {
+      registerMagiUtterance(response);
     }
     
     broadcast({ type: 'status', payload: { thinking: [] } });
@@ -532,10 +719,7 @@ async function runGroupDiscussion(agenda, instruction, myRunId) {
   );
   (responses || []).forEach(res => {
     if (res && res.text) {
-      // 内部履歴は効率的な形式で記録
-      conversationHistory += `${res.name}: ${res.internal || res.text}\n`;
-      lastUtterances[res.name] = res.text; // 表示用は日本語
-      broadcast({ type: 'discussion', payload: { name: res.name, text: res.text } });
+      registerMagiUtterance(res);
     }
   });
   broadcast({ type: 'status', payload: { thinking: [] } });
@@ -759,18 +943,22 @@ CRITICAL: Always respond in clean, proper Japanese without any special formattin
     }
     
     console.log(`${name} Response (cleaned): "${fullResponse.substring(0, 80)}..."`);
-    
-    return { 
-      name, 
+
+    const flag = detectEndFlag(fullResponse);
+
+    return {
+      name,
       text: fullResponse,
-      internal: fullResponse // 内部も同じ内容
+      internal: fullResponse,
+      flag
     };
   } catch (error) {
     console.error(`Error in getMagiResponse for ${name}:`, error);
     return { 
       name, 
       text: `${name}として、この議題について検討が必要だと考えます。`, 
-      internal: "ERROR" 
+      internal: "ERROR",
+      flag: 'NONE'
     };
   }
 }
