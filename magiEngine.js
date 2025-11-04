@@ -8,12 +8,14 @@ const VALID_DECISIONS = [
   '条件付き否決',
 ];
 
-const AI_CONFIG = {
-  host: process.env.AI_HOST || 'localhost',
-  port: process.env.AI_PORT || '1234',
-  get url() {
-    return `http://${this.host}:${this.port}/v1/chat/completions`;
-  },
+const DEFAULT_AI_URL =
+  process.env.AI_URL ||
+  `http://${process.env.AI_HOST || 'localhost'}:${process.env.AI_PORT || '1234'}/v1/chat/completions`;
+
+const MAGI_ENDPOINTS = {
+  'MELCHIOR-1': process.env.MELCHIOR_URL || DEFAULT_AI_URL,
+  'BALTHAZAR-2': process.env.BALTHASAR_URL || process.env.BALTHAZAR_URL || DEFAULT_AI_URL,
+  'CASPER-3': process.env.CASPER_URL || DEFAULT_AI_URL,
 };
 
 const DELIBERATION_CONFIG = {
@@ -374,7 +376,7 @@ ${latestUser}
 他のMAGIの主張を引用・反論しながら議論を前に進めてください。`;
 
     try {
-      const response = await fetch(AI_CONFIG.url, {
+      const response = await fetch(getMagiEndpoint(name), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -424,7 +426,7 @@ ${this.conversationHistory}
 `;
 
     try {
-      const response = await fetch(AI_CONFIG.url, {
+      const response = await fetch(getMagiEndpoint(name), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -476,7 +478,7 @@ TARGET は ${otherMagis.join(', ')} または ALL のいずれか。
 `;
 
     try {
-      const response = await fetch(AI_CONFIG.url, {
+      const response = await fetch(getMagiEndpoint(name), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -531,7 +533,7 @@ ${this.conversationHistory}
 `;
 
     try {
-      const response = await fetch(AI_CONFIG.url, {
+      const response = await fetch(getMagiEndpoint(name), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -580,3 +582,10 @@ module.exports = {
   runMagiDeliberation,
   VALID_DECISIONS,
 };
+function getMagiEndpoint(name) {
+  const url = MAGI_ENDPOINTS[name];
+  if (!url) {
+    throw new Error(`No endpoint configured for ${name}`);
+  }
+  return url;
+}
