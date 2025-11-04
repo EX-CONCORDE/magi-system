@@ -1,131 +1,71 @@
-# MAGI-SYSTEM
+# MAGI System – Discord Forum Bot
 
-**NERV 最高意思決定機関**
+人格ベースの合議形成AI「MAGI」を、Discord フォーラムのスレッドに対して稼働させるためのボットです。フォーラムに投稿された議題を検知し、各スレッドに UUID を割り振り、会話履歴と判定結果を `conversation.db` に蓄積しながら LM Studio 上の LLM と連携して討論・最終判断を返答します。
 
----
+## 機能概要
 
-## 日本語
+- フォーラムに新しいスレッドが作成されると、UUID を生成してスレッドに返信します。
+- スレッド内のメッセージ（質問・追記事項）を検知し、MAGI（MELCHIOR-1 / BALTHAZAR-2 / CASPER-3）が討論を実施します。
+- MAGI の最終判断は「可決」「否決」「判断保留」「条件付き可決」「条件付き否決」の 5 種類に対応します。
+- 各メッセージ・MAGI の発言・最終判断・総括は `conversation.db` に保存され、UUID で検索できます。
+- スレッドには最終結果のみを返信します（討論途中のログは返信しません）。
 
-### 概要
+## セットアップ
 
-本システムは、特務機関NERVの中枢を成す三体のスーパーコンピュータ「MAGI」を模した、人格ベースの合議形成AIシステムである。それぞれが独立した人格を持つ三つのAIが、提出された議題に対して討論、分析、そして最終的な結論を導き出す。
+1. **依存パッケージの導入**
+   ```bash
+   npm install
+   ```
 
-- **MELCHIOR-1**: 科学者としての人格。論理とデータに基づき、純粋に科学的な視点から結論を追求する。
-- **BALTHAZAR-2**: 母親としての人格。倫理と母性に基づき、人道的な保護を最優先とする。
-- **CASPER-3**: 女として、また現実主義者としての人格。感情と生存戦略に基づき、最も現実的な選択肢を提示する。
+2. **環境変数の設定**
+   - `.env.example` をコピーして `.env` を作成します。
+   - 少なくとも以下を設定してください。
+     - `DISCORD_TOKEN`: Discord ボットトークン
+     - `DISCORD_FORUM_CHANNEL_ID`: 監視対象のフォーラムチャンネル ID
+     - `AI_HOST`, `AI_PORT`, `AI_MODEL`: LM Studio などローカル推論サーバーへの接続先
 
-これら三つの異なる視点からの合議により、単一のAIでは到達し得ない、多角的かつ深遠な結論を導出することを目的とする。
+3. **LM Studio の起動**
+   - 指定したホスト・ポートで Chat Completion API を公開しておきます。
 
-### 特徴
+4. **ボットの起動**
+   ```bash
+   npm start
+   ```
 
-- **三位一体の合議制**: 三つの独立したAI人格が、単一の議題に対して同時に思考し、討論を行う。
-- **多角的討論プロセス**: 各人格が互いの意見に疑問を呈し、反論し、対話を重ねることで、問題の核心に迫る。
-- **最終投票シーケンス**: 討論が平行線を辿る場合、システムは強制的に最終投票シーケンスへ移行し、多数決による結論を導き出す。
-- **保守モード (`AKAGI_CHK`)**: システムの内部動作を監視・検証するための診断モード。全ての内部プロセスがログとして表示される。
+## データベース
 
-### 運用手順
+- `conversation.db`
+  - `conversations`: スレッド ID・UUID・初回質問などを保持します。
+  - `messages`: ユーザー投稿、MAGI 出力、最終サマリーを履歴として保存します。
+  - `decisions`: MAGI 三体それぞれの最終判断と理由を保持します。
+  - `final_summaries`: 直近の最終判断結果と総括を保存します。
 
-1.  **依存関係導入**:
-    ```sh
-    npm install
-    ```
-2.  **環境変数設定**:
-    `.env.template` を参考に `.env` ファイルを作成し、AIモデルへの接続情報（ホスト、ポート）を記述する。
-3.  **システム起動**:
-    ```sh
-    node server.js
-    ```
-    これにより、サーバーが起動し、Electron製のGUIが表示される。
-4.  **議題提出**:
-    インターフェースに議題を入力し、「審議開始」ボタンを押下する。
-5.  **特殊コマンド**:
-    - `/maintenance_on`: システムを保守モードへ移行させる。内部検証ログが全て表示される。
-    - `/maintenance_off`: 保守モードを終了し、通常運用モードへ復帰する。
+## 動作フロー
 
-### 技術構成
+1. フォーラムにスレッドが作成されると、UUID を発行してスレッドに投稿します。
+2. スレッド内にユーザーが投稿すると、投稿内容を `conversation.db` に保存します。
+3. MAGI が討論を実施し、結果・理由・総括を生成します。
+4. 生成された内容はデータベースに蓄積され、スレッドには最終結果のみ返信します。
 
-- **主構成 (Backend)**: Node.js, Express
-    - #### **極秘事項**
-      `server.js` が本システムの心臓部である。ExpressでHTTPサーバーを、`ws`でWebSocketサーバーを構築。審議の全ロジック（討論ループ、人格ごとのAIへの問い合わせ、投票プロセス管理）を司る。AIモデルへの接続は、デフォルトでLM Studio等のローカルAI環境 (`localhost:1234`) を想定しており、`.env`ファイルで接続先ホスト (`AI_HOST`) 及びポート (`AI_PORT`) を変更可能。
+## 環境変数（主要項目）
 
-- **通信 (Real-time Communication)**: WebSocket
-    - #### **極秘事項**
-      `server.js` (サーバー) と `renderer.js` (クライアント) を繋ぐ神経回路。審議状態のあらゆる変化（思考中、発言、投票、最終結論など）をリアルタイムにフロントエンドへ伝達し、緊迫したUI表示を実現する。
+| 変数名                     | 説明                                           |
+| -------------------------- | ---------------------------------------------- |
+| `DISCORD_TOKEN`            | Discord ボットトークン                         |
+| `DISCORD_FORUM_CHANNEL_ID` | 監視対象のフォーラムチャンネル ID              |
+| `AI_HOST` / `AI_PORT`      | LM Studio など推論サーバーのホストとポート     |
+| `AI_MODEL`                 | Chat Completion API に渡すモデル名             |
+| `MAGI_DEBUG`               | `1` を指定すると詳細ログを出力                |
+| `CONVERSATION_DB_PATH`     | `conversation.db` の保存パスを変更する場合に設定 |
 
-- **表示 (Frontend)**: Electron, HTML/CSS/JavaScript
-    - #### **極秘事項**
-      - **`main.js`**: Electronのメインプロセス。アプリケーションのライフサイクルを管理し、表示用のブラウザウィンドウを生成する。
-      - **`preload.js`**: 安全なプロセス間通信を実現するためのスクリプト。限定された機能をレンダラープロセスに公開する。
-      - **`renderer.js`**: レンダラープロセス。司令室のコンソールに相当し、サーバーからの情報を受信してUI（ログ、MAGIの状態ランプ、最終結論）を描画する。ユーザーからのコマンド入力も処理する。
-      - **`index.html` / `style.css`**: UIの骨格と外観を定義する。NERV本部のコンソールを模した、黒とオレンジ基調の厳格なデザインを採用。
+細かな討論パラメータ（ループ回数、タイムアウト、温度など）は `.env.example` を参照してください。
 
-### **警告 (という名の建前)**
+## 開発メモ
 
-**本システムの解析および無許可のアクセスは固く禁ずる。全ての操作は記録されている。**
-**FOR NERV EYES ONLY**
+- ボットはフォーラム内の各スレッドを独立した議題とみなします。UUID をキーに履歴を検索できます。
+- LM Studio の Chat Completion API に依存しており、ネットワーク上でアクセス可能である必要があります。
+- 討論に必要なデバッグログは `MAGI_DEBUG=1` を設定することで標準出力に表示されます。
 
-...にもかかわらず、本システムはMITライセンスの下で公開されている。矛盾こそが、世界の真理である。
+## ライセンス
 
----
-
-## English
-
-### Overview
-
-This project is a personality-based consensus-building AI system modeled after the MAGI, the triumvirate of supercomputers that form the core of the special agency NERV. Three AIs, each with a distinct personality, deliberate, analyze, and derive a final conclusion for a given agenda.
-
-- **MELCHIOR-1**: The personality of a scientist. It pursues conclusions based on logic and data from a purely scientific perspective.
-- **BALTHAZAR-2**: The personality of a mother. It prioritizes humanitarian protection based on ethics and maternal instincts.
-- **CASPER-3**: The personality of a woman and a realist. It presents the most pragmatic options based on emotion and survival strategy.
-
-The objective is to derive multifaceted and profound conclusions, unattainable by a single AI, through consensus from these three differing viewpoints.
-
-### Features
-
-- **Triumvirate Consensus System**: Three independent AI personalities simultaneously deliberate on a single agenda.
-- **Multi-faceted Deliberation Process**: Each personality questions and refutes the others' opinions, approaching the core of the issue through repeated dialogue.
-- **Final Voting Sequence**: If deliberations reach a stalemate, the system forcibly transitions to a final voting sequence to derive a conclusion by majority rule.
-- **Maintenance Mode (`AKAGI_CHK`)**: A diagnostic mode for monitoring and verifying the system's internal operations. All internal processes are displayed as logs.
-
-### Operating Procedures
-
-1.  **Install Dependencies**:
-    ```sh
-    npm install
-    ```
-2.  **Configure Environment Variables**:
-    Create a `.env` file based on `.env.template` and specify the connection details (host, port) for the AI model.
-3.  **Start the System**:
-    ```sh
-    node server.js
-    ```
-    This will start the server and launch the Electron-based GUI.
-4.  **Submit an Agenda**:
-    Enter the agenda into the interface and press the "Start Deliberation" button.
-5.  **Special Commands**:
-    - `/maintenance_on`: Transitions the system to Maintenance Mode. All internal verification logs will be displayed.
-    - `/maintenance_off`: Exits Maintenance Mode and returns to normal operational mode.
-
-### Technology Stack
-
-- **Backend**: Node.js, Express
-    - #### **TOP SECRET**
-      `server.js` is the heart of the system. It builds an HTTP server with Express and a WebSocket server with `ws`. It governs all deliberation logic (discussion loops, queries to each AI personality, voting process management). Connection to the AI model is configured for a local environment like LM Studio (`localhost:1234`) by default, but the host (`AI_HOST`) and port (`AI_PORT`) can be modified via the `.env` file.
-
-- **Real-time Communication**: WebSocket
-    - #### **TOP SECRET**
-      This is the real-time neural link between the server (`server.js`) and the client (`renderer.js`). It broadcasts every state change (thinking, speaking, voting, final conclusion) to the frontend, enabling the tense UI display.
-
-- **Frontend**: Electron, HTML/CSS/JavaScript
-    - #### **TOP SECRET**
-      - **`main.js`**: The Electron main process. It manages the application lifecycle and creates the browser window for display.
-      - **`preload.js`**: A script for secure inter-process communication, exposing limited functionalities to the renderer process.
-      - **`renderer.js`**: The renderer process, equivalent to the command center console. It receives data from the server to render the UI (logs, MAGI status lights, final verdict) and handles user command inputs.
-      - **`index.html` / `style.css`**: Defines the UI's structure and appearance, adopting a strict black and orange theme reminiscent of the NERV headquarters' consoles.
-
-### **WARNING (Official Stance)**
-
-**ANALYSIS AND UNAUTHORIZED ACCESS TO THIS SYSTEM ARE STRICTLY PROHIBITED. ALL OPERATIONS ARE LOGGED.**
-**FOR NERV EYES ONLY**
-
-...Despite this, the system is released under the MIT License. Contradiction, after all, is the essence of truth.
+MIT License
