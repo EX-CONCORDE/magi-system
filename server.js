@@ -14,6 +14,7 @@ const {
   getConversation,
   recordMessage,
   getMessages,
+  getLastMessage,
   recordDecision,
   clearDecisions,
   recordFinalSummary,
@@ -70,22 +71,23 @@ client.on('threadCreate', async (thread) => {
       thread.name ||
       '議題が設定されていません。';
 
-    const existing = getConversationByThreadId(thread.id);
-    const uuid = existing?.uuid || randomUUID();
-    const { uuid: finalUuid, isNew } = upsertConversation({
-      uuid,
-      threadId: thread.id,
-      threadName: thread.name,
-      initialQuestion,
+    const { conversation } = await ensureConversation(thread, {
+      potentialQuestion: initialQuestion,
+      starterMessage: starter,
     });
+    if (!conversation) return;
 
-    if (isNew) {
-      console.log(`New conversation registered ${finalUuid} for thread ${thread.id}`);
-    }
-
-    const queueInfo = enqueueConversation(thread.id, finalUuid, initialQuestion);
-    const queueMessage = formatQueueAnnouncement(finalUuid, queueInfo.position, true);
+    const queueInfo = enqueueConversation(thread.id, conversation.uuid, initialQuestion);
+    const queueMessage = formatQueueAnnouncement(conversation.uuid, queueInfo.position, true);
     await thread.send(queueMessage);
+    if (client.user) {
+      recordMessage({
+        conversationUuid: conversation.uuid,
+        author: client.user.tag,
+        role: 'system',
+        content: queueMessage,
+      });
+    }
   } catch (error) {
     console.error('threadCreate handler error:', error);
   }
@@ -101,34 +103,165 @@ client.on('messageCreate', async (message) => {
     const content = extractMessageContent(message);
     if (!content) return;
 
-    const conversation = ensureConversation(thread, content);
-    recordMessage({
-      conversationUuid: conversation.uuid,
-      author: message.author.tag,
-      role: 'user',
-      content,
+    const { conversation, historyImported } = await ensureConversation(thread, {
+      potentialQuestion: content,
     });
+    if (!conversation) return;
+
+    if (!historyImported) {
+      const isDuplicate = isDuplicateUserMessage(conversation.uuid, message.author.tag, content);
+      if (!isDuplicate) {
+        recordMessage({
+          conversationUuid: conversation.uuid,
+          author: message.author.tag,
+          role: 'user',
+          content,
+        });
+      }
+    }
 
     const queueInfo = enqueueConversation(thread.id, conversation.uuid, content);
     if (queueInfo.isNewEntry) {
       const queueMessage = formatQueueAnnouncement(conversation.uuid, queueInfo.position, false);
       await thread.send(queueMessage);
+      if (client.user) {
+        recordMessage({
+          conversationUuid: conversation.uuid,
+          author: client.user.tag,
+          role: 'system',
+          content: queueMessage,
+        });
+      }
     }
   } catch (error) {
     console.error('messageCreate handler error:', error);
   }
 });
 
-function ensureConversation(thread, potentialQuestion) {
+async function ensureConversation(thread, options = {}) {
+  const { potentialQuestion, starterMessage } = options;
   const existing = getConversationByThreadId(thread.id);
-  const uuid = existing?.uuid || randomUUID();
-  const { uuid: storedUuid } = upsertConversation({
+  if (existing) {
+    return { conversation: existing, historyImported: false };
+  }
+
+  const parsed = await extractUuidFromThread(thread);
+  const detectedUuid = parsed?.uuid;
+
+  const uuid = detectedUuid || randomUUID();
+  const initialQuestion =
+    parsed?.initialQuestion ||
+    potentialQuestion ||
+    thread.name ||
+    '議題が設定されていません。';
+
+  const { uuid: storedUuid, isNew } = upsertConversation({
     uuid,
     threadId: thread.id,
     threadName: thread.name,
-    initialQuestion: potentialQuestion,
+    initialQuestion,
   });
-  return getConversation(storedUuid);
+
+  if (isNew) {
+    console.log(`New conversation registered ${storedUuid} for thread ${thread.id}`);
+  }
+
+  const conversation = getConversation(storedUuid);
+  if (!conversation) {
+    return { conversation: null, historyImported: false };
+  }
+
+  let historyImported = false;
+  if (isNew) {
+    const historyRecords = parsed?.history;
+    if (historyRecords?.length) {
+      historyRecords.forEach((record) => {
+        if (!record.content) return;
+        recordMessage({
+          conversationUuid: storedUuid,
+          author: record.author || 'UNKNOWN',
+          role: record.role || 'user',
+          content: record.content,
+        });
+      });
+      historyImported = true;
+    } else if (starterMessage && potentialQuestion) {
+      const authorTag = starterMessage.author?.bot
+        ? starterMessage.author.tag || starterMessage.author.username
+        : `${starterMessage.author.username}#${starterMessage.author.discriminator}`;
+      recordMessage({
+        conversationUuid: storedUuid,
+        author: authorTag || 'UNKNOWN',
+        role: starterMessage.author?.bot ? 'system' : 'user',
+        content: potentialQuestion,
+      });
+      historyImported = true;
+    } else if (potentialQuestion) {
+      recordMessage({
+        conversationUuid: storedUuid,
+        author: 'UNKNOWN',
+        role: 'user',
+        content: potentialQuestion,
+      });
+      historyImported = true;
+    }
+  }
+
+  return { conversation, historyImported };
+}
+
+function isDuplicateUserMessage(conversationUuid, authorTag, content) {
+  const lastMessage = getLastMessage(conversationUuid);
+  if (!lastMessage) return false;
+  if (lastMessage.role !== 'user') return false;
+  const normalizedContent = (content || '').trim();
+  const normalizedLast = (lastMessage.content || '').trim();
+  return lastMessage.author === authorTag && normalizedLast === normalizedContent;
+}
+
+async function extractUuidFromThread(thread) {
+  try {
+    const fetched = await thread.messages.fetch({ limit: 100 });
+    const messages = Array.from(fetched.values()).sort(
+      (a, b) => a.createdTimestamp - b.createdTimestamp
+    );
+
+    let detectedUuid = null;
+    let initialQuestion = null;
+    const history = [];
+
+    messages.forEach((message) => {
+      const content = extractMessageContent(message);
+      if (!initialQuestion && !message.author?.bot && content) {
+        initialQuestion = content;
+      }
+      if (!detectedUuid && content) {
+        const match = content.match(
+          /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}/
+        );
+        if (match) detectedUuid = match[0];
+      }
+
+      history.push({
+        author: message.author?.bot
+          ? message.author.tag || message.author.username
+          : `${message.author.username}#${message.author.discriminator}`,
+        role: determineRoleFromMessage(message),
+        content,
+      });
+    });
+
+    return { uuid: detectedUuid, initialQuestion, history };
+  } catch (error) {
+    console.error('extractUuidFromThread error:', error);
+    return null;
+  }
+}
+
+function determineRoleFromMessage(message) {
+  if (message.author?.id === client.user?.id) return 'system';
+  if (message.author?.bot) return 'system';
+  return 'user';
 }
 
 function enqueueConversation(threadId, conversationUuid, latestInquiry) {
@@ -194,7 +327,16 @@ async function handleQueueEntry(entry) {
   const conversation = getConversation(entry.conversationUuid);
   if (!conversation) return;
 
-  await thread.send('**処理を開始しました。最新の議題を解析しています。**');
+  const startNotice = '**処理を開始しました。最新の議題を解析しています。**';
+  await thread.send(startNotice);
+  if (client.user) {
+    recordMessage({
+      conversationUuid: conversation.uuid,
+      author: client.user.tag,
+      role: 'system',
+      content: startNotice,
+    });
+  }
 
   const messages = getMessages(conversation.uuid);
   const agenda =
@@ -218,11 +360,12 @@ async function handleQueueEntry(entry) {
   });
 
   for (const transcriptEntry of result.transcript) {
+    const serialized = serializeTranscriptEntry(transcriptEntry);
     recordMessage({
       conversationUuid: conversation.uuid,
       author: transcriptEntry.name,
       role: 'magi',
-      content: transcriptEntry.text,
+      content: serialized,
     });
   }
 
@@ -232,7 +375,7 @@ async function handleQueueEntry(entry) {
       conversationUuid: conversation.uuid,
       magiName: vote.name,
       decision: vote.decision,
-      reasoning: vote.statement,
+      reasoning: vote.rawStatement || vote.statement,
     });
   }
 
@@ -253,6 +396,14 @@ async function handleQueueEntry(entry) {
 
   const response = formatDiscordResponse(result.finalVotes, result.finalDecision);
   await thread.send(response);
+  if (client.user) {
+    recordMessage({
+      conversationUuid: conversation.uuid,
+      author: client.user.tag,
+      role: 'system',
+      content: response,
+    });
+  }
 }
 
 function buildHistoryText(messages, agenda) {
@@ -267,7 +418,8 @@ function buildHistoryText(messages, agenda) {
         : msg.role === 'magi'
         ? `MAGI(${msg.author})`
         : `SYSTEM(${msg.author})`;
-    lines.push(`${prefix}: ${msg.content}`);
+    const normalizedContent = decodeStoredContent(msg.content);
+    lines.push(`${prefix}: ${normalizedContent}`);
   });
   return `${lines.join('\n')}\n`;
 }
@@ -276,6 +428,41 @@ function formatQueueAnnouncement(uuid, position, isInitial) {
   const header = isInitial ? '**受付完了**' : '**更新受付**';
   const place = Math.max(position, 1);
   return `${header}\n**管理UUID**: \`${uuid}\`\n**順番**: あなたは現在 **${place}番目** です。しばらくお待ちください。`;
+}
+
+function serializeTranscriptEntry(entry) {
+  try {
+    return JSON.stringify({
+      type: entry.type || 'discussion_turn',
+      speaker: entry.name,
+      text: entry.text,
+      internal: entry.internal || entry.text,
+      meta: entry.meta || {},
+      timestamp: entry.timestamp || new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('serializeTranscriptEntry error:', error);
+    return entry.text || '';
+  }
+}
+
+function decodeStoredContent(content) {
+  if (!content) return '';
+  const trimmed = content.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const data = JSON.parse(trimmed);
+      const label = data.type || 'log';
+      const metaEntries = Object.entries(data.meta || {})
+        .map(([key, value]) => `${key}=${value}`)
+        .join(' ');
+      const metaSuffix = metaEntries ? ` ${metaEntries}` : '';
+      return `[${label}${metaSuffix}] ${data.text || ''}`.trim();
+    } catch (error) {
+      console.error('decodeStoredContent parse error:', error);
+    }
+  }
+  return content;
 }
 
 function formatSummaryLine(finalVotes) {

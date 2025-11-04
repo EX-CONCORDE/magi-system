@@ -118,12 +118,25 @@ class MagiDeliberation {
     this.conversationHistory += `${line}\n`;
   }
 
-  recordUtterance(name, text, internal) {
+  recordUtterance(name, text, internal, type = 'discussion_turn', meta = {}) {
     if (!text) return;
     const clean = text.trim();
-    this.transcript.push({ name, text: clean });
+    const timestamp = new Date().toISOString();
+    this.transcript.push({
+      name,
+      text: clean,
+      internal: internal || clean,
+      type,
+      meta,
+      timestamp,
+    });
     this.lastUtterances[name] = clean;
-    this.appendHistory(`${name}: ${internal || clean}`);
+    const metaLabel = Object.keys(meta || {}).length
+      ? ` ${Object.entries(meta)
+          .map(([key, value]) => `${key}=${value}`)
+          .join(' ')}`
+      : '';
+    this.appendHistory(`[${type}] ${name}${metaLabel}: ${internal || clean}`);
   }
 
   async run() {
@@ -179,7 +192,9 @@ class MagiDeliberation {
     ).catch(() => []);
     (responses || []).forEach((res) => {
       if (res?.text) {
-        this.recordUtterance(res.name, res.text, res.internal);
+        this.recordUtterance(res.name, res.text, res.internal, 'discussion_initial', {
+          phase: 'initial',
+        });
       }
     });
   }
@@ -202,7 +217,12 @@ class MagiDeliberation {
         instruction
       );
       if (response?.text) {
-        this.recordUtterance(response.name, response.text, response.internal);
+        this.recordUtterance(response.name, response.text, response.internal, 'discussion_pair', {
+          phase: 'forced',
+          speaker,
+          target,
+          action,
+        });
       }
     }
   }
@@ -274,7 +294,12 @@ class MagiDeliberation {
       instruction
     );
     if (response?.text) {
-      this.recordUtterance(response.name, response.text, response.internal);
+      this.recordUtterance(response.name, response.text, response.internal, 'discussion_followup', {
+        phase: 'loop',
+        speaker,
+        action,
+        target: target || 'ALL',
+      });
     }
   }
 
@@ -313,7 +338,8 @@ class MagiDeliberation {
     }
 
     finalVotes.forEach((vote) => {
-      summary.push(`${vote.name}: ${ensureDecisionPrefix(vote.decision, vote.statement)}`);
+      const detail = vote.rawStatement || ensureDecisionPrefix(vote.decision, vote.statement);
+      summary.push(`${vote.name}: ${detail}`);
     });
 
     const combinedSummary = summary.join('\n');
@@ -414,8 +440,9 @@ ${this.conversationHistory}
       if (!response.ok) throw new Error(`AI request failed: ${response.status}`);
       const data = await response.json();
       const text = data.choices?.[0]?.message?.content?.trim() || '';
-      this.recordUtterance(name, text, text);
-      return { name, stance: decisionFromText(text) };
+      const stance = decisionFromText(text);
+      this.recordUtterance(name, text, text, 'stance_update', { stance });
+      return { name, stance };
     } catch (error) {
       this.log('getMagiCurrentStance error', { name, error: error.message });
       return { name, stance: '判断保留' };
@@ -523,17 +550,21 @@ ${this.conversationHistory}
       const decision = decisionFromText(fullResponse);
       const statement = ensureDecisionPrefix(decision, fullResponse);
       const shortStatement = shortenStatement(statement, 80);
-      this.recordUtterance(name, shortStatement, shortStatement);
-      return { name, decision, statement: shortStatement };
+      this.recordUtterance(name, statement, statement, 'final_vote', { decision });
+      return { name, decision, statement: shortStatement, rawStatement: statement };
     } catch (error) {
       this.log('getMagiFinalVote error', { name, error: error.message });
+      const fallbackRaw = '判断保留: 通信エラーが発生したため結論を保留します。';
+      const fallbackShort = shortenStatement(fallbackRaw, 80);
+      this.recordUtterance(name, fallbackRaw, fallbackRaw, 'final_vote', {
+        decision: '判断保留',
+        error: error.message,
+      });
       return {
         name,
         decision: '判断保留',
-        statement: shortenStatement(
-          '判断保留: 通信エラーが発生したため結論を保留します。',
-          80
-        ),
+        statement: fallbackShort,
+        rawStatement: fallbackRaw,
       };
     }
   }
