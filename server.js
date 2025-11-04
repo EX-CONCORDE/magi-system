@@ -15,9 +15,11 @@ const {
   recordMessage,
   getMessages,
   getLastMessage,
+  getLastUserMessage,
   recordDecision,
   clearDecisions,
   recordFinalSummary,
+  findConversationByInitialQuestion,
 } = require('./db');
 const { runMagiDeliberation } = require('./magiEngine');
 
@@ -50,9 +52,12 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message, Partials.ThreadMember],
 });
 
-const conversationQueue = [];
-const queueMap = new Map();
+const queueOrder = [];
+const queueEntries = new Map(); // conversationUuid -> entry state
+const ignoredConversations = new Map(); // conversationUuid -> { link, originalUuid, originalThreadId, lastNotifiedAt }
 let queueProcessing = false;
+
+const DUPLICATE_REMINDER_INTERVAL_MS = 30 * 1000;
 
 client.once('ready', () => {
   console.log(`Logged in as ${client.user.tag}`);
@@ -76,6 +81,28 @@ client.on('threadCreate', async (thread) => {
       starterMessage: starter,
     });
     if (!conversation) return;
+
+    const similar = findSimilarConversation(conversation.initial_question, conversation.thread_id);
+    if (similar) {
+      const link = buildThreadLink(thread.guildId, similar.thread_id);
+      const notice = formatDuplicateNotice(conversation.uuid, link, similar.uuid);
+      await thread.send(notice);
+      if (client.user) {
+        recordMessage({
+          conversationUuid: conversation.uuid,
+          author: client.user.tag,
+          role: 'system',
+          content: notice,
+        });
+      }
+      ignoredConversations.set(conversation.uuid, {
+        link,
+        originalUuid: similar.uuid,
+        originalThreadId: similar.thread_id,
+        lastNotifiedAt: Date.now(),
+      });
+      return;
+    }
 
     const queueInfo = enqueueConversation(thread.id, conversation.uuid, initialQuestion);
     const queueMessage = formatQueueAnnouncement(conversation.uuid, queueInfo.position, true);
@@ -118,6 +145,25 @@ client.on('messageCreate', async (message) => {
           content,
         });
       }
+    }
+
+    const ignoredInfo = ignoredConversations.get(conversation.uuid);
+    if (ignoredInfo) {
+      const now = Date.now();
+      if (!ignoredInfo.lastNotifiedAt || now - ignoredInfo.lastNotifiedAt > DUPLICATE_REMINDER_INTERVAL_MS) {
+        const reminder = formatDuplicateReminder(conversation.uuid, ignoredInfo.link, ignoredInfo.originalUuid);
+        await thread.send(reminder);
+        if (client.user) {
+          recordMessage({
+            conversationUuid: conversation.uuid,
+            author: client.user.tag,
+            role: 'system',
+            content: reminder,
+          });
+        }
+        ignoredInfo.lastNotifiedAt = now;
+      }
+      return;
     }
 
     const queueInfo = enqueueConversation(thread.id, conversation.uuid, content);
@@ -219,6 +265,16 @@ function isDuplicateUserMessage(conversationUuid, authorTag, content) {
   return lastMessage.author === authorTag && normalizedLast === normalizedContent;
 }
 
+function hasNewUserMessagesSince(entry) {
+  const latest = getLastUserMessage(entry.conversationUuid);
+  if (!latest?.id) return false;
+  if (entry.lastProcessedUserMessageId && latest.id <= entry.lastProcessedUserMessageId) {
+    return false;
+  }
+  entry.lastProcessedUserMessageId = latest.id;
+  return true;
+}
+
 async function extractUuidFromThread(thread) {
   try {
     const fetched = await thread.messages.fetch({ limit: 100 });
@@ -265,52 +321,92 @@ function determineRoleFromMessage(message) {
 }
 
 function enqueueConversation(threadId, conversationUuid, latestInquiry) {
-  let entry = queueMap.get(threadId);
-  if (entry) {
-    if (latestInquiry) {
-      entry.latestInquiry = latestInquiry;
-    }
-    entry.updatedAt = Date.now();
-    const position = conversationQueue.indexOf(entry) + 1;
+  if (ignoredConversations.has(conversationUuid)) {
+    return {
+      position: 0,
+      isNewEntry: false,
+      ignored: true,
+      duplicateInfo: ignoredConversations.get(conversationUuid),
+    };
+  }
+
+  let entry = queueEntries.get(conversationUuid);
+  const now = Date.now();
+
+  if (!entry) {
+    entry = {
+      conversationUuid,
+      threadId,
+      latestInquiry: latestInquiry || '',
+      enqueuedAt: now,
+      status: 'queued',
+      pendingReprocess: false,
+      lastProcessedUserMessageId: null,
+    };
+    queueEntries.set(conversationUuid, entry);
+    queueOrder.push(entry);
     if (!queueProcessing) {
       processQueue().catch((error) => console.error('processQueue error:', error));
     }
+    return { position: queueOrder.length, isNewEntry: true };
+  }
+
+  entry.threadId = threadId;
+  if (latestInquiry) {
+    entry.latestInquiry = latestInquiry;
+  }
+
+  if (entry.status === 'queued') {
+    const position = queueOrder.indexOf(entry) + 1;
     return { position: Math.max(position, 1), isNewEntry: false };
   }
 
-  entry = {
-    threadId,
-    conversationUuid,
-    latestInquiry: latestInquiry || '',
-    enqueuedAt: Date.now(),
-  };
-  conversationQueue.push(entry);
-  queueMap.set(threadId, entry);
+  if (entry.status === 'processing') {
+    entry.pendingReprocess = true;
+    return { position: 1, isNewEntry: false };
+  }
 
+  // entry.status === 'idle'
+  entry.status = 'queued';
+  entry.pendingReprocess = false;
+  entry.enqueuedAt = now;
+  queueOrder.push(entry);
   if (!queueProcessing) {
     processQueue().catch((error) => console.error('processQueue error:', error));
   }
-
-  return { position: conversationQueue.length, isNewEntry: true };
+  return { position: queueOrder.length, isNewEntry: true };
 }
 
 async function processQueue() {
   if (queueProcessing) return;
   queueProcessing = true;
 
-  while (conversationQueue.length > 0) {
-    const entry = conversationQueue.shift();
+  while (queueOrder.length > 0) {
+    const entry = queueOrder.shift();
     if (!entry) {
-      break;
+      continue;
     }
 
-    queueMap.delete(entry.threadId);
+    entry.status = 'processing';
+    entry.pendingReprocess = false;
 
     try {
       await handleQueueEntry(entry);
     } catch (error) {
       console.error(`Queue entry processing failed for thread ${entry.threadId}:`, error);
     }
+
+    entry.status = 'idle';
+
+    if (entry.pendingReprocess && hasNewUserMessagesSince(entry)) {
+      entry.pendingReprocess = false;
+      entry.status = 'queued';
+      entry.enqueuedAt = Date.now();
+      queueOrder.push(entry);
+      continue;
+    }
+
+    entry.pendingReprocess = false;
   }
 
   queueProcessing = false;
@@ -345,6 +441,13 @@ async function handleQueueEntry(entry) {
     thread.name ||
     '議題が設定されていません。';
   const historyText = buildHistoryText(messages, agenda);
+
+  const lastUserRecord = messages
+    .filter((msg) => msg.role === 'user')
+    .slice(-1)[0];
+  if (lastUserRecord?.id) {
+    entry.lastProcessedUserMessageId = lastUserRecord.id;
+  }
 
   const latestInquiry =
     entry.latestInquiry ||
@@ -430,6 +533,36 @@ function formatQueueAnnouncement(uuid, position, isInitial) {
   return `${header}\n**管理UUID**: \`${uuid}\`\n**順番**: あなたは現在 **${place}番目** です。しばらくお待ちください。`;
 }
 
+function formatDuplicateNotice(uuid, link, referenceUuid) {
+  const lines = [
+    '**受付情報**',
+    `**管理UUID**: \`${uuid}\``,
+    'この議題は既に審議済みです。新規審議は行わず、過去の議論を参照してください。',
+  ];
+  if (link) {
+    lines.push(`過去の議論: ${link}`);
+  }
+  if (referenceUuid) {
+    lines.push(`参照UUID: \`${referenceUuid}\``);
+  }
+  return lines.join('\n');
+}
+
+function formatDuplicateReminder(uuid, link, referenceUuid) {
+  const lines = [
+    '**リマインド**',
+    `**管理UUID**: \`${uuid}\``,
+    'この議題は既に審議済みです。以下のスレッドをご確認ください。',
+  ];
+  if (link) {
+    lines.push(`過去の議論: ${link}`);
+  }
+  if (referenceUuid) {
+    lines.push(`参照UUID: \`${referenceUuid}\``);
+  }
+  return lines.join('\n');
+}
+
 function serializeTranscriptEntry(entry) {
   try {
     return JSON.stringify({
@@ -463,6 +596,15 @@ function decodeStoredContent(content) {
     }
   }
   return content;
+}
+
+function findSimilarConversation(initialQuestion, excludeThreadId) {
+  return findConversationByInitialQuestion(initialQuestion, excludeThreadId);
+}
+
+function buildThreadLink(guildId, threadId) {
+  if (!guildId || !threadId) return '';
+  return `https://discord.com/channels/${guildId}/${threadId}`;
 }
 
 function formatSummaryLine(finalVotes) {

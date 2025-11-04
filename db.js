@@ -100,7 +100,7 @@ function getMessages(conversationUuid) {
   const db = getDb();
   return db
     .prepare(
-      'SELECT author, role, content, created_at FROM messages WHERE conversation_uuid = ? ORDER BY id ASC'
+      'SELECT id, author, role, content, created_at FROM messages WHERE conversation_uuid = ? ORDER BY id ASC'
     )
     .all(conversationUuid);
 }
@@ -110,6 +110,19 @@ function getLastMessage(conversationUuid) {
   return db
     .prepare(
       'SELECT author, role, content, created_at FROM messages WHERE conversation_uuid = ? ORDER BY id DESC LIMIT 1'
+    )
+    .get(conversationUuid);
+}
+
+function getLastUserMessage(conversationUuid) {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT id, author, role, content, created_at
+       FROM messages
+       WHERE conversation_uuid = ? AND role = 'user'
+       ORDER BY id DESC
+       LIMIT 1`
     )
     .get(conversationUuid);
 }
@@ -141,6 +154,34 @@ function recordFinalSummary({ conversationUuid, result, summary }) {
   ).run(conversationUuid, result, summary);
 }
 
+function findConversationByInitialQuestion(initialQuestion, excludeThreadId) {
+  if (!initialQuestion) return null;
+  const normalized = initialQuestion.trim().toLowerCase();
+  if (!normalized) return null;
+  const db = getDb();
+  if (excludeThreadId) {
+    return db
+      .prepare(
+        `SELECT *
+         FROM conversations
+         WHERE thread_id != ?
+           AND lower(trim(initial_question)) = ?
+         ORDER BY created_at ASC
+         LIMIT 1`
+      )
+      .get(excludeThreadId, normalized);
+  }
+  return db
+    .prepare(
+      `SELECT *
+       FROM conversations
+       WHERE lower(trim(initial_question)) = ?
+       ORDER BY created_at ASC
+       LIMIT 1`
+    )
+    .get(normalized);
+}
+
 module.exports = {
   initDatabase,
   upsertConversation,
@@ -149,8 +190,10 @@ module.exports = {
   recordMessage,
   getMessages,
   getLastMessage,
+  getLastUserMessage,
   recordDecision,
   clearDecisions,
   recordFinalSummary,
   getDb,
+  findConversationByInitialQuestion,
 };
