@@ -31,7 +31,7 @@ const AI_RESPONSE_CONFIG = {
   },
   discussion: {
     temperature: parseFloat(process.env.DISCUSSION_TEMPERATURE) || 0.7,
-    maxTokens: parseInt(process.env.DISCUSSION_MAX_TOKENS, 10) || 220,
+    maxTokens: parseInt(process.env.DISCUSSION_MAX_TOKENS, 10) || 320,
   },
   vote: {
     temperature: parseFloat(process.env.VOTE_TEMPERATURE) || 0.1,
@@ -90,6 +90,13 @@ function ensureDecisionPrefix(decision, text) {
   return `${decision}: ${trimmed}`;
 }
 
+function shortenStatement(text, maxLength = 80) {
+  if (!text) return text;
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  return `${trimmed.slice(0, maxLength - 1)}…`;
+}
+
 class MagiDeliberation {
   constructor({ agenda, historyText, latestInquiry }) {
     this.agenda = agenda;
@@ -128,7 +135,7 @@ class MagiDeliberation {
     await this.runGroupDiscussion(
       `Provide your current analysis of the agenda. End your message with one of the following exact decisions in Japanese: ${VALID_DECISIONS.join(
         ', '
-      )}. State the decision plainly (例: "結論: 可決").`
+      )}. Give a thorough perspective, reference other MAGI expectations, and clearly state your decision (例: "結論: 可決").`
     );
 
     await this.runForcedIndividualDialogue();
@@ -186,8 +193,8 @@ class MagiDeliberation {
       const targetUtterance = this.lastUtterances[target] || '（直近発言なし）';
       const instruction =
         action === 'QUESTION'
-          ? `Direct QUESTION to ${target}. Ask about their position: "${targetUtterance}". Challenge their reasoning and request clarification.`
-          : `Direct REBUTTAL to ${target}. Counter their position: "${targetUtterance}". Present your opposing view in Japanese.`;
+          ? `Direct QUESTION to ${target}. Ask about their position: "${targetUtterance}". Challenge their reasoning, highlight gaps, and request clarification.`
+          : `Direct REBUTTAL to ${target}. Counter their position: "${targetUtterance}". Present a detailed opposing view in Japanese.`;
 
       const response = await this.getMagiResponse(
         speaker,
@@ -321,7 +328,8 @@ class MagiDeliberation {
 
   async getMagiResponse(name, personality, instruction) {
     const systemPrompt = `You are ${name}, MAGI system. Role: "${personality}".
-Respond ONLY in Japanese plain text. Do not use markdown or special formatting.`;
+Respond ONLY in Japanese plain text. Do not use markdown or special formatting.
+Provide substantive analysis, reference other MAGI when relevant, and pursue productive debate.`;
 
     const latestUser = this.latestInquiry
       ? `最新の利用者からの指示: "${this.latestInquiry}"`
@@ -336,7 +344,8 @@ ${latestUser}
 
 指示: ${instruction}
 
-必ず自然な日本語で回答し、markdownやJSONは使用しないこと。`;
+必ず自然な日本語で回答し、markdownやJSONは使用しないこと。
+他のMAGIの主張を引用・反論しながら議論を前に進めてください。`;
 
     try {
       const response = await fetch(AI_CONFIG.url, {
@@ -371,7 +380,7 @@ ${latestUser}
     const systemPrompt = `You are ${name} MAGI system. Role: "${personality}".
 You must clearly state your current stance using one of: ${VALID_DECISIONS.join(
       ', '
-    )}.`;
+    )}. Provide a focused explanation (1〜3 sentences) that references the ongoing debate.`;
     const lastUtterance = this.lastUtterances[name] || '';
     const userPrompt = `議題: "${this.agenda}"
 
@@ -478,7 +487,8 @@ TARGET は ${otherMagis.join(', ')} または ALL のいずれか。
   async getMagiFinalVote(name, personality) {
     const systemPrompt = `You are ${name} MAGI system. Role: "${personality}".
 This is your FINAL VOTE. Respond ONLY in the format "[決定]: [理由]".
-決定は ${VALID_DECISIONS.join(' / ')} のいずれかを使用すること。`;
+決定は ${VALID_DECISIONS.join(' / ')} のいずれかを使用すること。
+Reasoning must be a single concise sentence in Japanese (maximum 60 characters).`;
     const userPrompt = `議題: "${this.agenda}"
 
 議論ログ:
@@ -489,6 +499,8 @@ ${this.conversationHistory}
 可決: 技術的な問題は解決済みで...
 判断保留: 情報が不足しているため...
 条件付き可決: 以下の条件が満たされる場合に限り賛成...
+
+理由文は一文のみ、60文字以内に収めてください。
 `;
 
     try {
@@ -510,14 +522,18 @@ ${this.conversationHistory}
       const fullResponse = (data.choices?.[0]?.message?.content || '').trim();
       const decision = decisionFromText(fullResponse);
       const statement = ensureDecisionPrefix(decision, fullResponse);
-      this.recordUtterance(name, statement, statement);
-      return { name, decision, statement };
+      const shortStatement = shortenStatement(statement, 80);
+      this.recordUtterance(name, shortStatement, shortStatement);
+      return { name, decision, statement: shortStatement };
     } catch (error) {
       this.log('getMagiFinalVote error', { name, error: error.message });
       return {
         name,
         decision: '判断保留',
-        statement: '判断保留: 通信エラーが発生したため結論を保留します。',
+        statement: shortenStatement(
+          '判断保留: 通信エラーが発生したため結論を保留します。',
+          80
+        ),
       };
     }
   }
