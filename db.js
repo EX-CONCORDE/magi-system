@@ -105,6 +105,15 @@ function getMessages(conversationUuid) {
     .all(conversationUuid);
 }
 
+function getLastMessage(conversationUuid) {
+  const db = getDb();
+  return db
+    .prepare(
+      'SELECT author, role, content, created_at FROM messages WHERE conversation_uuid = ? ORDER BY id DESC LIMIT 1'
+    )
+    .get(conversationUuid);
+}
+
 function recordDecision({ conversationUuid, magiName, decision, reasoning }) {
   const db = getDb();
   db.prepare(
@@ -139,6 +148,7 @@ module.exports = {
   getConversation,
   recordMessage,
   getMessages,
+  getLastMessage,
   recordDecision,
   clearDecisions,
   recordFinalSummary,

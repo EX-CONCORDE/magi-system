@@ -37,7 +37,7 @@
 
 - `conversation.db`
   - `conversations`: スレッド ID・UUID・初回質問などを保持します。
-  - `messages`: ユーザー投稿、MAGI 出力、最終サマリーを履歴として保存します。
+- `messages`: ユーザー投稿、システム通知、MAGI 出力を時系列で保存します（MAGI の発言は JSON 形式で格納され、過去の議論を完全に復元できます）。
   - `decisions`: MAGI 三体それぞれの最終判断と理由を保持します。
   - `final_summaries`: 直近の最終判断結果と総括を保存します。
 
