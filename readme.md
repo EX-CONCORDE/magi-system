@@ -25,6 +25,7 @@
      - `DISCORD_TOKEN`: Discord ボットトークン
      - `DISCORD_FORUM_CHANNEL_ID`: 監視対象のフォーラムチャンネル ID
      - `AI_HOST`, `AI_PORT`, `AI_MODEL`: LM Studio などローカル推論サーバーへの接続先
+   - 各 MAGI を異なる LM Studio に接続する場合は、`MELCHIOR_URL` / `BALTHASAR_URL` / `CASPER_URL` に Chat Completion エンドポイントを設定します（未設定の場合は `AI_HOST`/`AI_PORT` にフォールバックします）。
 
 3. **LM Studio の起動**
    - 指定したホスト・ポートで Chat Completion API を公開しておきます。
@@ -56,6 +57,8 @@
 | `DISCORD_TOKEN`            | Discord ボットトークン                         |
 | `DISCORD_FORUM_CHANNEL_ID` | 監視対象のフォーラムチャンネル ID              |
 | `AI_HOST` / `AI_PORT`      | LM Studio など推論サーバーのホストとポート     |
+| `AI_URL`                   | 単一の Chat Completion URL（個別 URL が無い場合に使用） |
+| `MELCHIOR_URL` / `BALTHASAR_URL` / `CASPER_URL` | 各 MAGI が参照する LM Studio の Chat Completion URL |
 | `AI_MODEL`                 | Chat Completion API に渡すモデル名             |
 | `MAGI_DEBUG`               | `1` を指定すると詳細ログを出力                |
 | `CONVERSATION_DB_PATH`     | `conversation.db` の保存パスを変更する場合に設定 |

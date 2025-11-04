@@ -37,7 +37,14 @@ if (!FORUM_CHANNEL_ID) {
 }
 
 console.log('=== MAGI Discord Bot Configuration ===');
-console.log('AI endpoint:', process.env.AI_HOST || 'localhost', process.env.AI_PORT || '1234');
+console.log('MELCHIOR_URL:', process.env.MELCHIOR_URL || '(default)');
+console.log('BALTHASAR_URL:', process.env.BALTHASAR_URL || '(default)');
+console.log('CASPER_URL:', process.env.CASPER_URL || '(default)');
+if (process.env.BALTHAZAR_URL && !process.env.BALTHASAR_URL) {
+  console.log('BALTHAZAR_URL (alt spelling):', process.env.BALTHAZAR_URL);
+}
+console.log('AI_URL (fallback):', process.env.AI_URL || '(not set)');
+console.log('Default AI host/port:', process.env.AI_HOST || 'localhost', process.env.AI_PORT || '1234');
 console.log('Target forum channel:', FORUM_CHANNEL_ID);
 console.log('======================================');
 
