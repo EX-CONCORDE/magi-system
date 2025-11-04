@@ -49,7 +49,9 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message, Partials.ThreadMember],
 });
 
-const processingThreads = new Map();
+const conversationQueue = [];
+const queueMap = new Map();
+let queueProcessing = false;
 
 client.once('ready', () => {
   console.log(`Logged in as ${client.user.tag}`);
@@ -81,7 +83,9 @@ client.on('threadCreate', async (thread) => {
       console.log(`New conversation registered ${finalUuid} for thread ${thread.id}`);
     }
 
-    await thread.send(`このスレッドの管理UUID: ${finalUuid}`);
+    const queueInfo = enqueueConversation(thread.id, finalUuid, initialQuestion);
+    const queueMessage = formatQueueAnnouncement(finalUuid, queueInfo.position, true);
+    await thread.send(queueMessage);
   } catch (error) {
     console.error('threadCreate handler error:', error);
   }
@@ -105,9 +109,11 @@ client.on('messageCreate', async (message) => {
       content,
     });
 
-    enqueueThreadProcessing(thread, () =>
-      processThreadMessage(thread, conversation, content)
-    );
+    const queueInfo = enqueueConversation(thread.id, conversation.uuid, content);
+    if (queueInfo.isNewEntry) {
+      const queueMessage = formatQueueAnnouncement(conversation.uuid, queueInfo.position, false);
+      await thread.send(queueMessage);
+    }
   } catch (error) {
     console.error('messageCreate handler error:', error);
   }
@@ -125,26 +131,71 @@ function ensureConversation(thread, potentialQuestion) {
   return getConversation(storedUuid);
 }
 
-function enqueueThreadProcessing(thread, task) {
-  const current = processingThreads.get(thread.id) || Promise.resolve();
-  const runPromise = current
-    .catch(() => {})
-    .then(() => task())
-    .catch((error) => {
-      console.error(`Processing error for thread ${thread.id}:`, error);
-    });
-
-  let finalPromise;
-  finalPromise = runPromise.finally(() => {
-    if (processingThreads.get(thread.id) === finalPromise) {
-      processingThreads.delete(thread.id);
+function enqueueConversation(threadId, conversationUuid, latestInquiry) {
+  let entry = queueMap.get(threadId);
+  if (entry) {
+    if (latestInquiry) {
+      entry.latestInquiry = latestInquiry;
     }
-  });
+    entry.updatedAt = Date.now();
+    const position = conversationQueue.indexOf(entry) + 1;
+    if (!queueProcessing) {
+      processQueue().catch((error) => console.error('processQueue error:', error));
+    }
+    return { position: Math.max(position, 1), isNewEntry: false };
+  }
 
-  processingThreads.set(thread.id, finalPromise);
+  entry = {
+    threadId,
+    conversationUuid,
+    latestInquiry: latestInquiry || '',
+    enqueuedAt: Date.now(),
+  };
+  conversationQueue.push(entry);
+  queueMap.set(threadId, entry);
+
+  if (!queueProcessing) {
+    processQueue().catch((error) => console.error('processQueue error:', error));
+  }
+
+  return { position: conversationQueue.length, isNewEntry: true };
 }
 
-async function processThreadMessage(thread, conversation, latestInquiry) {
+async function processQueue() {
+  if (queueProcessing) return;
+  queueProcessing = true;
+
+  while (conversationQueue.length > 0) {
+    const entry = conversationQueue.shift();
+    if (!entry) {
+      break;
+    }
+
+    queueMap.delete(entry.threadId);
+
+    try {
+      await handleQueueEntry(entry);
+    } catch (error) {
+      console.error(`Queue entry processing failed for thread ${entry.threadId}:`, error);
+    }
+  }
+
+  queueProcessing = false;
+}
+
+async function handleQueueEntry(entry) {
+  const thread = await client.channels.fetch(entry.threadId).catch(() => null);
+  if (!thread || !thread.isThread()) return;
+
+  if (thread.archived) {
+    await thread.setArchived(false).catch(() => {});
+  }
+
+  const conversation = getConversation(entry.conversationUuid);
+  if (!conversation) return;
+
+  await thread.send('**処理を開始しました。最新の議題を解析しています。**');
+
   const messages = getMessages(conversation.uuid);
   const agenda =
     conversation.initial_question ||
@@ -153,18 +204,25 @@ async function processThreadMessage(thread, conversation, latestInquiry) {
     '議題が設定されていません。';
   const historyText = buildHistoryText(messages, agenda);
 
+  const latestInquiry =
+    entry.latestInquiry ||
+    messages
+      .filter((msg) => msg.role === 'user')
+      .map((msg) => msg.content)
+      .slice(-1)[0];
+
   const result = await runMagiDeliberation({
     agenda,
     historyText,
     latestInquiry,
   });
 
-  for (const entry of result.transcript) {
+  for (const transcriptEntry of result.transcript) {
     recordMessage({
       conversationUuid: conversation.uuid,
-      author: entry.name,
+      author: transcriptEntry.name,
       role: 'magi',
-      content: entry.text,
+      content: transcriptEntry.text,
     });
   }
 
@@ -214,6 +272,12 @@ function buildHistoryText(messages, agenda) {
   return `${lines.join('\n')}\n`;
 }
 
+function formatQueueAnnouncement(uuid, position, isInitial) {
+  const header = isInitial ? '**受付完了**' : '**更新受付**';
+  const place = Math.max(position, 1);
+  return `${header}\n**管理UUID**: \`${uuid}\`\n**順番**: あなたは現在 **${place}番目** です。しばらくお待ちください。`;
+}
+
 function formatSummaryLine(finalVotes) {
   return finalVotes
     .map((vote) => `${vote.name}=${vote.decision}`)
@@ -221,16 +285,28 @@ function formatSummaryLine(finalVotes) {
 }
 
 function formatDiscordResponse(finalVotes, finalDecision) {
-  const lines = finalVotes.map((vote) => {
+  const formatted = finalVotes.map((vote) => {
+    const marker = decisionMarker(vote.decision);
     const reason = extractReason(vote.statement);
-    return `${vote.name}: ${vote.decision} - ${reason}`;
+    return {
+      diffLine: `${marker} ${vote.name}: ${vote.decision} - ${reason}`,
+      boldLine: `**${vote.name}**: ${vote.decision} - ${reason}`,
+    };
   });
-  lines.push('');
-  lines.push(`最終決定: ${finalDecision}`);
-  lines.push(`総括: ${finalVotes
+
+  const diffBlock = ['```diff', ...formatted.map((f) => f.diffLine), '```'].join('\n');
+  const boldSection = formatted.map((f) => f.boldLine).join('\n');
+  const summaryLine = finalVotes
     .map((vote) => `${vote.name}は${vote.decision}`)
-    .join(' / ')}`);
-  return lines.join('\n');
+    .join('、');
+
+  return `${diffBlock}\n${boldSection}\n\n**最終決定**: \`${finalDecision}\`\n**総括**: ${summaryLine}`;
+}
+
+function decisionMarker(decision) {
+  if (decision === '可決' || decision === '条件付き可決') return '+';
+  if (decision === '否決' || decision === '条件付き否決') return '-';
+  return '!';
 }
 
 function extractReason(statement) {
@@ -242,7 +318,7 @@ function extractReason(statement) {
   return truncate(statement);
 }
 
-function truncate(text, maxLength = 140) {
+function truncate(text, maxLength = 80) {
   if (!text) return '';
   const trimmed = text.trim();
   if (trimmed.length <= maxLength) return trimmed;
