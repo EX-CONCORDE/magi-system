@@ -7,6 +7,8 @@ const {
   ChannelType,
 } = require('discord.js');
 const { randomUUID } = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const {
   initDatabase,
   upsertConversation,
@@ -49,6 +51,10 @@ console.log('Target forum channel:', FORUM_CHANNEL_ID);
 console.log('======================================');
 
 initDatabase();
+
+const TRANSCRIPTS_DIR = process.env.TRANSCRIPTS_DIR
+  ? path.resolve(process.env.TRANSCRIPTS_DIR)
+  : path.join(process.cwd(), 'transcripts');
 
 const client = new Client({
   intents: [
@@ -504,15 +510,49 @@ async function handleQueueEntry(entry) {
     summary: result.combinedSummary,
   });
 
+  let transcriptFilePath = null;
+  try {
+    transcriptFilePath = writeTranscriptFile({
+      conversationUuid: conversation.uuid,
+      agenda,
+      result,
+    });
+  } catch (error) {
+    console.error('Failed to write transcript file:', error);
+  }
+
   const response = formatDiscordResponse(result.finalVotes, result.finalDecision);
-  await thread.send(response);
+  const messagePayload = transcriptFilePath
+    ? {
+        content: response,
+        files: [
+          {
+            attachment: transcriptFilePath,
+            name: path.basename(transcriptFilePath),
+          },
+        ],
+      }
+    : { content: response };
+
+  await thread.send(messagePayload);
   if (client.user) {
+    const storedContent = transcriptFilePath
+      ? `${response}\n[TRANSCRIPT:${path.basename(transcriptFilePath)}]`
+      : response;
     recordMessage({
       conversationUuid: conversation.uuid,
       author: client.user.tag,
       role: 'system',
-      content: response,
+      content: storedContent,
     });
+    if (transcriptFilePath) {
+      recordMessage({
+        conversationUuid: conversation.uuid,
+        author: client.user.tag,
+        role: 'system',
+        content: `TRANSCRIPT_FILE_PATH: ${transcriptFilePath}`,
+      });
+    }
   }
 }
 
@@ -612,6 +652,64 @@ function findSimilarConversation(initialQuestion, excludeThreadId) {
 function buildThreadLink(guildId, threadId) {
   if (!guildId || !threadId) return '';
   return `https://discord.com/channels/${guildId}/${threadId}`;
+}
+
+function ensureTranscriptDirectory() {
+  try {
+    fs.mkdirSync(TRANSCRIPTS_DIR, { recursive: true });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+}
+
+function writeTranscriptFile({ conversationUuid, agenda, result }) {
+  ensureTranscriptDirectory();
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const fileName = `${conversationUuid}-${timestamp}.txt`;
+  const filePath = path.join(TRANSCRIPTS_DIR, fileName);
+  const content = formatTranscriptDocument({ conversationUuid, agenda, result });
+  fs.writeFileSync(filePath, content, 'utf8');
+  return filePath;
+}
+
+function formatTranscriptDocument({ conversationUuid, agenda, result }) {
+  const lines = [];
+  lines.push('MAGI Deliberation Transcript');
+  lines.push(`UUID: ${conversationUuid}`);
+  lines.push(`GeneratedAt: ${new Date().toISOString()}`);
+  lines.push(`Agenda: ${agenda}`);
+  lines.push('');
+  lines.push('=== Conversation Log ===');
+
+  (result.transcript || []).forEach((entry) => {
+    const time = entry.timestamp || '';
+    const type = entry.type || 'discussion';
+    const metaEntries = entry.meta
+      ? Object.entries(entry.meta)
+          .map(([key, value]) => `${key}=${value}`)
+          .join(' ')
+      : '';
+    const metaLabel = metaEntries ? ` ${metaEntries}` : '';
+    lines.push(`[${time}] ${entry.name} <${type}${metaLabel}>`);
+    lines.push(entry.text || '');
+    lines.push('');
+  });
+
+  lines.push('=== Final Votes ===');
+  (result.finalVotes || []).forEach((vote) => {
+    lines.push(`${vote.name}: ${vote.rawStatement || vote.statement || vote.decision}`);
+  });
+  lines.push('');
+  lines.push(`Final Decision: ${result.finalDecision}`);
+  lines.push('');
+  lines.push('=== Combined Summary ===');
+  lines.push(result.combinedSummary || '');
+  lines.push('');
+  lines.push('=== Conversation History Snapshot ===');
+  lines.push(result.conversationHistory || '');
+  lines.push('');
+
+  return lines.join('\n');
 }
 
 function formatSummaryLine(finalVotes) {
