@@ -42,6 +42,7 @@
 - `messages`: ユーザー投稿、システム通知、MAGI 出力を時系列で保存します（MAGI の発言は JSON 形式で格納され、過去の議論を完全に復元できます）。
   - `decisions`: MAGI 三体それぞれの最終判断と理由を保持します。
   - `final_summaries`: 直近の最終判断結果と総括を保存します。
+  - 同時に、各審議ごとに `transcripts/` 以下へテキストファイルを自動書き出しし、Discord返信時に添付します。
 
 ## 動作フロー
 
@@ -60,6 +61,7 @@
 | `AI_URL`                   | 単一の Chat Completion URL（個別 URL が無い場合に使用） |
 | `MELCHIOR_URL` / `BALTHASAR_URL` / `CASPER_URL` | 各 MAGI が参照する LM Studio の Chat Completion URL |
 | `AI_MODEL`                 | Chat Completion API に渡すモデル名             |
+| `TRANSCRIPTS_DIR`          | 途中経過テキストを保存するディレクトリ（未設定時は `./transcripts`） |
 | `MAGI_DEBUG`               | `1` を指定すると詳細ログを出力                |
 | `CONVERSATION_DB_PATH`     | `conversation.db` の保存パスを変更する場合に設定 |
 
