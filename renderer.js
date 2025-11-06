@@ -10,10 +10,31 @@
   let isRunning = false;
   let readyTimer = null;
   let maintenanceLevel = 0; // 0=通常モード, 1=メンテナンスモード
+  
+  // スクリーンセーバー関連
+  let screensaverTimer = null;
+  let screensaverActive = false;
+  let screensaverAnimationInterval = null;
+  let SCREENSAVER_TIMEOUT = 10 * 60 * 1000; // デフォルト10分（ミリ秒）、サーバーから取得
+  const SCREENSAVER_ANIMATION_PATTERNS = ['random', 'sequence', 'hacked', 'hacked-sequential', 'logo'];
+  let currentPattern = 0;
 
   function boot(){
     // 起動直後: default-on を点灯（真っ黒対策）
     document.querySelectorAll('.lamp.default-on').forEach(el=>el.classList.add('is-lit'));
+
+    // サーバーから設定を取得
+    fetch('/config')
+      .then(res => res.json())
+      .then(config => {
+        if(config.screensaverTimeout) {
+          SCREENSAVER_TIMEOUT = config.screensaverTimeout * 1000; // 秒をミリ秒に変換
+          console.log(`スクリーンセーバータイムアウト: ${config.screensaverTimeout}秒 (${SCREENSAVER_TIMEOUT}ms)`);
+        }
+      })
+      .catch(err => {
+        console.warn('設定の取得に失敗しました。デフォルト値を使用します:', err);
+      });
 
     // MAGI
     const magi = {
@@ -55,6 +76,10 @@
       if(headerLeft) headerLeft.textContent='定期診断'; 
       if(headerRight) headerRight.textContent='定期診断';
       if(infoFile) infoFile.textContent='AKAGI_CHK';
+    };
+    const setScreensaverHeaders = () => {
+      if(headerLeft) headerLeft.textContent='待機中';
+      if(headerRight) headerRight.textContent='待機中';
     };
 
     // ログ
@@ -244,6 +269,8 @@
 
       // 通常開始
       isRunning = true;
+      deactivateScreensaver(); // スクリーンセーバーを無効化
+      resetScreensaverTimer(); // タイマーをリセット
       setButton('stop');       // ボタン→緊急停止
       resetForNewRun();        // maintenanceLevelに応じた表示
       fetch('/deliberate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agenda})})
@@ -259,7 +286,11 @@
       try { await fetch('/abort',{method:'POST'}); } catch(_) {}
       // 3秒後にREADYへ復帰
       startBtn.disabled = true;
-      readyTimer = setTimeout(()=>{ startBtn.disabled=false; readyState(); }, 3000);
+      readyTimer = setTimeout(()=>{ 
+        startBtn.disabled=false; 
+        readyState(); 
+        resetScreensaverTimer(); // 緊急停止後もスクリーンセーバータイマーを再開
+      }, 3000);
     }
 
     // ボタンの振る舞い：実行中→緊急停止、未実行→開始
@@ -295,7 +326,7 @@
       }
       else { 
         // 何も入力されていない時は現在のモードに応じた表示に戻す
-        if(maintenanceMode) {
+        if(maintenanceLevel === 1) {
           setMaintenanceHeaders();
           setPanelState('adjusting');
         } else {
@@ -341,6 +372,7 @@
         // 決着後はボタンをREADYへ
         isRunning = false;
         setButton('start');
+        resetScreensaverTimer(); // 実行終了後、スクリーンセーバータイマーを再開
       }
     });
 
@@ -351,7 +383,157 @@
     
     // 起動時のモード状態を表示
     log('MAGIシステム初期化完了');
-    log(`📊 メンテナンスモード: ${maintenanceMode ? 'ON' : 'OFF'}`);
+    log(`📊 メンテナンスモード: ${maintenanceLevel === 1 ? 'ON' : 'OFF'}`);
+
+    // ===== スクリーンセーバー機能 =====
+    const screensaverEl = byId('screensaver');
+    
+    function resetScreensaverTimer() {
+      if(screensaverTimer) clearTimeout(screensaverTimer);
+      if(screensaverActive) {
+        deactivateScreensaver();
+      }
+      console.log(`⏰ スクリーンセーバータイマー開始: ${SCREENSAVER_TIMEOUT}ms (${SCREENSAVER_TIMEOUT/1000}秒)`);
+      screensaverTimer = setTimeout(activateScreensaver, SCREENSAVER_TIMEOUT);
+    }
+    
+    function activateScreensaver() {
+      if(isRunning) {
+        console.log('⚠️ 実行中のためスクリーンセーバーをスキップ');
+        return; // 実行中はスクリーンセーバーを起動しない
+      }
+      
+      console.log('🎨 スクリーンセーバー起動');
+      screensaverActive = true;
+      setScreensaverHeaders();
+      log('スクリーンセーバー起動');
+      
+      // 最初のパターンをランダムに選択
+      currentPattern = Math.floor(Math.random() * SCREENSAVER_ANIMATION_PATTERNS.length);
+      cycleScreensaverPattern();
+      
+      // ロゴパターン以外は10秒ごとに切り替え、ロゴは30秒
+      scheduleNextPattern();
+    }
+    
+    function scheduleNextPattern() {
+      const currentPatternName = SCREENSAVER_ANIMATION_PATTERNS[currentPattern % SCREENSAVER_ANIMATION_PATTERNS.length];
+      const delay = currentPatternName === 'logo' ? 30000 : 10000; // ロゴは30秒、それ以外は10秒
+      
+      if(screensaverAnimationInterval) {
+        clearTimeout(screensaverAnimationInterval);
+      }
+      
+      screensaverAnimationInterval = setTimeout(() => {
+        if(screensaverActive) {
+          // 次のパターンをランダムに選択
+          currentPattern = Math.floor(Math.random() * SCREENSAVER_ANIMATION_PATTERNS.length);
+          cycleScreensaverPattern();
+          scheduleNextPattern();
+        }
+      }, delay);
+    }
+    
+    function cycleScreensaverPattern() {
+      const pattern = SCREENSAVER_ANIMATION_PATTERNS[currentPattern % SCREENSAVER_ANIMATION_PATTERNS.length];
+      console.log(`🔄 スクリーンセーバーパターン切替: ${pattern}`);
+      
+      // 前のパターンをクリア
+      MAGI_IDS.forEach(id => {
+        const el = byId(id);
+        if(el) {
+          el.classList.remove('screensaver-mode', 
+                             'screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3',
+                             'screensaver-hacked', 'screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3');
+        }
+      });
+      
+      if(screensaverEl) {
+        screensaverEl.classList.remove('active');
+      }
+      
+      // 新しいパターンを適用
+      if(pattern === 'random') {
+        // ランダムに色が変わる（赤と青）
+        console.log('  → MAGI赤青切替');
+        MAGI_IDS.forEach(id => {
+          const el = byId(id);
+          if(el) el.classList.add('screensaver-mode');
+        });
+      } else if(pattern === 'sequence') {
+        // 順番に色が変わる（赤と青）
+        console.log('  → MAGI順次色変化');
+        const sequences = ['screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3'];
+        MAGI_IDS.forEach((id, index) => {
+          const el = byId(id);
+          if(el) el.classList.add(sequences[index % sequences.length]);
+        });
+      } else if(pattern === 'hacked') {
+        // 乗っ取りからの回復シーン風（全MAGI同時）
+        console.log('  → MAGI回復アニメーション（同時）');
+        MAGI_IDS.forEach(id => {
+          const el = byId(id);
+          if(el) el.classList.add('screensaver-hacked');
+        });
+      } else if(pattern === 'hacked-sequential') {
+        // 乗っ取りからの回復シーン風（順次回復）
+        console.log('  → MAGI回復アニメーション（順次回復）');
+        const hackedClasses = ['screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3'];
+        MAGI_IDS.forEach((id, index) => {
+          const el = byId(id);
+          if(el) el.classList.add(hackedClasses[index % hackedClasses.length]);
+        });
+      } else if(pattern === 'logo') {
+        // ロゴを3D回転表示（MAGI非表示、30秒間）
+        console.log('  → ロゴ3D回転表示（30秒）');
+        if(screensaverEl) {
+          screensaverEl.classList.add('active');
+        }
+      }
+    }
+    
+    function deactivateScreensaver() {
+      if(!screensaverActive) return;
+      
+      console.log('⏹️ スクリーンセーバー解除');
+      screensaverActive = false;
+      
+      if(screensaverAnimationInterval) {
+        clearTimeout(screensaverAnimationInterval);
+        screensaverAnimationInterval = null;
+      }
+      
+      // アニメーションをクリア
+      MAGI_IDS.forEach(id => {
+        const el = byId(id);
+        if(el) {
+          el.classList.remove('screensaver-mode', 
+                             'screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3',
+                             'screensaver-hacked', 'screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3');
+        }
+      });
+      
+      if(screensaverEl) {
+        screensaverEl.classList.remove('active');
+      }
+      
+      // 通常の表示に戻す
+      if(maintenanceLevel === 1) {
+        setMaintenanceHeaders();
+      } else {
+        setHeadersDefault();
+      }
+    }
+    
+    // ユーザー操作を検知してタイマーをリセット
+    const userActivityEvents = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll'];
+    userActivityEvents.forEach(eventType => {
+      document.addEventListener(eventType, resetScreensaverTimer, { passive: true });
+    });
+    
+    // 初回タイマー起動
+    console.log('🚀 スクリーンセーバー初期化');
+    resetScreensaverTimer();
   }
 
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot);

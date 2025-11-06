@@ -244,6 +244,13 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
+// クライアント設定を送信
+app.get('/config', (req, res) => {
+  res.json({
+    screensaverTimeout: parseInt(process.env.SCREENSAVER_TIMEOUT, 10) || 600
+  });
+});
+
 app.post('/deliberate', async (req, res) => {
   const { agenda } = req.body;
   if (!agenda) return res.status(400).send({ error: 'Agenda is required' });

@@ -147,3 +147,112 @@ body{
 .magi-core,.magi-core .core-subtitle{
   font-family:var(--mincho); font-weight:700; letter-spacing:.02em;
 }
+
+/* ===== スクリーンセーバー ===== */
+.screensaver {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  z-index: 9999;
+  display: none;
+  justify-content: center;
+  align-items: center;
+}
+
+.screensaver.active {
+  display: flex;
+}
+
+.screensaver-logo {
+  width: 600px;
+  max-width: 90vw;
+  height: auto;
+  animation: screensaver-spin-3d 8s linear infinite;
+  transform-style: preserve-3d;
+}
+
+@keyframes screensaver-spin-3d {
+  from { transform: rotateY(0deg); }
+  to { transform: rotateY(360deg); }
+}
+
+/* MAGIスクリーンセーバーアニメーション */
+@keyframes magi-screensaver-random {
+  0%, 100% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  50% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+}
+
+.magi-box.screensaver-mode {
+  animation: magi-screensaver-random 2s ease-in-out infinite;
+}
+
+/* 順番に色が変わるアニメーション（赤と青のみ） */
+.magi-box.screensaver-sequence-1 {
+  animation: magi-color-sequence-1 3s ease-in-out infinite;
+}
+.magi-box.screensaver-sequence-2 {
+  animation: magi-color-sequence-2 3s ease-in-out infinite;
+}
+.magi-box.screensaver-sequence-3 {
+  animation: magi-color-sequence-3 3s ease-in-out infinite;
+}
+
+@keyframes magi-color-sequence-1 {
+  0%, 100% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+  50% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+}
+
+@keyframes magi-color-sequence-2 {
+  0%, 100% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  50% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+}
+
+@keyframes magi-color-sequence-3 {
+  0%, 33% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+  34%, 66% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  67%, 100% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+}
+
+/* 劇中の乗っ取りシーン風アニメーション */
+/* 赤(乗っ取り)から青(正常)への回復 */
+@keyframes magi-hacked {
+  0% { background-color: var(--magi-red); border-color: var(--magi-red-border); opacity: 1; }
+  5% { background-color: var(--magi-red); border-color: var(--magi-red-border); opacity: 0.3; }
+  10% { background-color: var(--magi-red); border-color: var(--magi-red-border); opacity: 1; }
+  15% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  20% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+  25% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  30% { background-color: var(--magi-red); border-color: var(--magi-red-border); opacity: 0.5; }
+  35% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); opacity: 1; }
+  40% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+  45% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  50% { background-color: var(--magi-red); border-color: var(--magi-red-border); opacity: 0.7; }
+  55% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); opacity: 1; }
+  60% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  70% { background-color: var(--magi-red); border-color: var(--magi-red-border); }
+  75% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  80% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  90% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+  100% { background-color: var(--magi-blue); border-color: var(--magi-blue-border); }
+}
+
+.magi-box.screensaver-hacked {
+  animation: magi-hacked 4s ease-in-out infinite;
+}
+
+/* 段階的に回復するアニメーション（各MAGIが異なるタイミング） */
+.magi-box.screensaver-hacked-1 {
+  animation: magi-hacked 4s ease-in-out infinite;
+  animation-delay: 0s;
+}
+.magi-box.screensaver-hacked-2 {
+  animation: magi-hacked 4s ease-in-out infinite;
+  animation-delay: 1.3s;
+}
+.magi-box.screensaver-hacked-3 {
+  animation: magi-hacked 4s ease-in-out infinite;
+  animation-delay: 2.6s;
+}
