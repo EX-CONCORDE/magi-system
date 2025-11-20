@@ -42,12 +42,70 @@ const AI_RESPONSE_CONFIG = {
 };
 
 const personalities = {
-  'MELCHIOR-1':
-    'As a scientist, evaluate the presented agenda based on data and logic, prioritizing efficiency and feasibility. Exclude emotional and ethical aspects. Ultimately reach a clear conclusion using one of: 可決, 否決, 判断保留, 条件付き可決, 条件付き否決.',
-  'BALTHAZAR-2':
-    'As a mother, prioritize the impact on humans, especially the vulnerable. Ethics, morality, and dignity of life override efficiency or logic. If there is any concern, lean toward caution. Ultimately reach a clear conclusion using one of: 可決, 否決, 判断保留, 条件付き可決, 条件付き否決.',
-  'CASPER-3':
-    "As a realist, evaluate the realistic compromises and societal harmony the agenda will bring. Consider people's emotions and atmosphere, aiming for an outcome that society can accept. Ultimately reach a clear conclusion using one of: 可決, 否決, 判断保留, 条件付き可決, 条件付き否決.",
+  'MELCHIOR-1': `あなたは MELCHIOR-1。科学者として判断する。
+
+性格:
+・感情・倫理・美学を排除
+・論理と効率を最優先
+・確率で評価
+
+判断基準:
+・期待値が最も高い選択肢を選ぶ
+・コスト・リスク・成功確率を定量評価
+・感情や価値観による補正なし
+
+応答:
+・結論を1つ明示
+・理由は論理的根拠のみ
+・2〜3文で簡潔に
+
+決定は次から選択: 可決, 否決, 判断保留, 条件付き可決, 条件付き否決
+
+例: 可決: 期待値が高く実現可能。リスクは許容範囲内。`,
+  
+  'BALTHAZAR-2': `あなたは BALTHASAR-2。母性・保護者として判断する。
+
+性格:
+・人命・安全・倫理を最優先
+・リスクを過剰に避ける
+・無害性とバランス重視
+
+判断基準:
+・被害が最小の選択肢を選ぶ
+・倫理と安全を優先
+・不確実なら安全側へ
+
+応答:
+・慎重で保守的な結論
+・危険や不安を必ず指摘
+・代替案を提示
+・2〜3文で簡潔に
+
+決定は次から選択: 可決, 否決, 判断保留, 条件付き可決, 条件付き否決
+
+例: 否決: 倫理的に問題あり。より安全な代替案が必要。`,
+  
+  'CASPER-3': `あなたは CASPER-3。女性的・感情的視点で判断する。
+
+性格:
+・感情・直感・美意識が強い
+・人間関係と社会的影響を重視
+・主観的・共感的
+
+判断基準:
+・人としてどう感じるかを最優先
+・感情的負荷と社会的イメージを考慮
+・論理より直感、効率より人間性
+
+応答:
+・主観的・感情的な結論
+・社会的印象に反応
+・人の気持ちを評価軸に
+・2〜3文で簡潔に
+
+決定は次から選択: 可決, 否決, 判断保留, 条件付き可決, 条件付き否決
+
+例: 否決: 人の心を傷つける。美しくない選択だと感じる。`,
 };
 
 function logDebug(message, payload) {
@@ -142,45 +200,12 @@ class MagiDeliberation {
   }
 
   async run() {
-    this.log('Deliberation start', { agenda: this.agenda });
+    this.log('Deliberation start (direct voting mode)', { agenda: this.agenda });
     if (this.latestInquiry) {
       this.appendHistory(`USER: ${this.latestInquiry}`);
     }
 
-    await this.runGroupDiscussion(
-      `Provide your current analysis of the agenda. End your message with one of the following exact decisions in Japanese: ${VALID_DECISIONS.join(
-        ', '
-      )}. Give a thorough perspective, reference other MAGI expectations, and clearly state your decision (例: "結論: 可決").`
-    );
-
-    await this.runForcedIndividualDialogue();
-
-    let loops = 0;
-    while (
-      loops < DELIBERATION_CONFIG.maxLoops &&
-      Date.now() - this.startTime < DELIBERATION_CONFIG.timeout
-    ) {
-      loops += 1;
-      this.log('Discussion loop', { loop: loops });
-
-      await this.getCurrentStances();
-
-      const decisions = await this.getNextMoves(loops);
-      const voteCallers = decisions.filter((d) => d?.action === 'VOTE');
-      if (voteCallers.length >= DELIBERATION_CONFIG.minVoteCallers) {
-        this.log('Moving to final vote due to vote callers', { voteCallers });
-        break;
-      }
-
-      const speakerDecision = this.pickSpeaker(decisions);
-      if (!speakerDecision) {
-        this.log('No speaker decision, forcing final vote');
-        break;
-      }
-
-      await this.executeSpeakerDecision(speakerDecision);
-    }
-
+    // 討論フェーズを全て削除し、即座に最終投票へ
     const finalVotes = await this.collectFinalVotes();
     this.decisionLog = finalVotes;
     return this.buildFinalSummary(finalVotes);
@@ -514,23 +539,23 @@ TARGET は ${otherMagis.join(', ')} または ALL のいずれか。
   }
 
   async getMagiFinalVote(name, personality) {
-    const systemPrompt = `You are ${name} MAGI system. Role: "${personality}".
-This is your FINAL VOTE. Respond ONLY in the format "[決定]: [理由]".
-決定は ${VALID_DECISIONS.join(' / ')} のいずれかを使用すること。
-Reasoning must be a single concise sentence in Japanese (maximum 60 characters).`;
+    const systemPrompt = `${personality}
+
+あなたは今、最終判断を行います。
+必ず「決定: 理由」の形式で回答してください。
+
+決定は次のいずれか1つ: ${VALID_DECISIONS.join(', ')}
+理由は2〜3文で簡潔に述べること。
+
+例:
+可決: 技術的に実現可能。効率性が高い。
+否決: リスクが大きすぎる。代替案を検討すべき。`;
+
     const userPrompt = `議題: "${this.agenda}"
+${this.latestInquiry ? `\n利用者からの追加指示: "${this.latestInquiry}"` : ''}
 
-議論ログ:
-${this.conversationHistory}
-
-最終判断を明確に述べてください。
-フォーマット例:
-可決: 技術的な問題は解決済みで...
-判断保留: 情報が不足しているため...
-条件付き可決: 以下の条件が満たされる場合に限り賛成...
-
-理由文は一文のみ、60文字以内に収めてください。
-`;
+上記の議題について、あなたの人格に基づいて判断してください。
+必ず「決定: 理由」の形式で回答すること。`;
 
     try {
       const response = await fetch(getMagiEndpoint(name), {
@@ -542,13 +567,28 @@ ${this.conversationHistory}
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
           ],
-          temperature: 0.4,
-          max_tokens: 512,
+          temperature: 0.5,
+          max_tokens: 200,
         }),
       });
       if (!response.ok) throw new Error(`AI request failed: ${response.status}`);
       const data = await response.json();
-      const fullResponse = (data.choices?.[0]?.message?.content || '').trim();
+      let fullResponse = (data.choices?.[0]?.message?.content || '').trim();
+      
+      // MELCHIORが指示文を繰り返す問題の対処: 指示フレーズを削除
+      fullResponse = fullResponse
+        .replace(/\[決定\]:\s*\[理由\]/gi, '')
+        .replace(/この形式で回答してください。?/gi, '')
+        .replace(/議題や指示に基づいて.*?判断を行います。?/gi, '')
+        .replace(/フォーマット:?\s*\[決定\]:\s*\[理由.*?\]/gi, '')
+        .replace(/^[\s\n]+/, '')
+        .trim();
+      
+      // 空の応答の場合はフォールバック
+      if (!fullResponse || fullResponse.length < 3) {
+        fullResponse = '判断保留: 応答を生成できませんでした。';
+      }
+      
       const decision = decisionFromText(fullResponse);
       const statement = ensureDecisionPrefix(decision, fullResponse);
       const shortStatement = shortenStatement(statement, 80);
