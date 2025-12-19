@@ -1,78 +1,145 @@
-# MAGI System – Discord Forum Bot
+# MAGI Brain API
 
-人格ベースの合議形成AI「MAGI」を、Discord フォーラムのスレッドに対して稼働させるためのボットです。フォーラムに投稿された議題を検知し、各スレッドに UUID を割り振り、会話履歴と判定結果を `conversation.db` に蓄積しながら LM Studio 上の LLM と連携して討論・最終判断を返答します。
+MAGI System の中核となる Brain API サーバー。3つの異なる人格を持つAI（MELCHIOR, BALTHASAR, CASPER）を統合し、RESTful API として提供します。
 
-## 機能概要
+## 概要
 
-- フォーラムに新しいスレッドが作成されると、UUID を生成してスレッドに返信します。
-- 大量の依頼が来ても UUID を即時通知し、FIFO キューで順番に処理します。
-- スレッド内のメッセージ（質問・追記事項）を検知し、MAGI（MELCHIOR-1 / BALTHAZAR-2 / CASPER-3）が討論を実施します。
-- MAGI の最終判断は「可決」「否決」「判断保留」「条件付き可決」「条件付き否決」の 5 種類に対応します。
-- 各メッセージ・MAGI の発言・最終判断・総括は `conversation.db` に保存され、UUID で検索できます。
-- スレッドには最終結果のみを返信します（討論途中のログは返信しません）。
-- 同一議題を検知した場合は過去スレッドへのリンクを提示し、不要な再審議を防ぎます。
+| MAGI | 人格 | AI Model | Host |
+|------|------|----------|------|
+| **MELCHIOR-1** | 科学者・論理的 | qwen2.5-corder-14b | 192.168.2.84 |
+| **BALTHASAR-2** | 母性・保護者的 | llama-3-8b | 192.168.2.24 |
+| **CASPER-3** | 感情的・直感的 | Phi-3-medium-128k-instruct | 192.168.2.89 |
 
 ## セットアップ
 
-1. **依存パッケージの導入**
-   ```bash
-   npm install
-   ```
+```bash
+# 依存関係のインストール
+npm install
 
-2. **環境変数の設定**
-   - `.env.example` をコピーして `.env` を作成します。
-   - 少なくとも以下を設定してください。
-     - `DISCORD_TOKEN`: Discord ボットトークン
-     - `DISCORD_FORUM_CHANNEL_ID`: 監視対象のフォーラムチャンネル ID
-     - `AI_HOST`, `AI_PORT`, `AI_MODEL`: LM Studio などローカル推論サーバーへの接続先
-   - 各 MAGI を異なる LM Studio に接続する場合は、`MELCHIOR_URL` / `BALTHASAR_URL` / `CASPER_URL` に Chat Completion エンドポイントを設定します（未設定の場合は `AI_HOST`/`AI_PORT` にフォールバックします）。
+# 環境変数の設定
+cp .env.example .env
+# .env を編集して各MAGIのURLを設定
 
-3. **LM Studio の起動**
-   - 指定したホスト・ポートで Chat Completion API を公開しておきます。
+# サーバー起動
+npm start
 
-4. **ボットの起動**
-   ```bash
-   npm start
-   ```
+# 開発モード（ホットリロード）
+npm run dev
+```
 
-## データベース
+## API エンドポイント
 
-- `conversation.db`
-  - `conversations`: スレッド ID・UUID・初回質問などを保持します。
-- `messages`: ユーザー投稿、システム通知、MAGI 出力を時系列で保存します（MAGI の発言は JSON 形式で格納され、過去の議論を完全に復元できます）。
-  - `decisions`: MAGI 三体それぞれの最終判断と理由を保持します。
-  - `final_summaries`: 直近の最終判断結果と総括を保存します。
-  - 同時に、各審議ごとに `transcripts/` 以下へテキストファイルを自動書き出しし、Discord返信時に添付します。
+### ヘルスチェック
 
-## 動作フロー
+```bash
+GET /health
+```
 
-1. フォーラムにスレッドが作成されると、UUID を発行してスレッドに投稿します。
-2. スレッド内にユーザーが投稿すると、投稿内容を `conversation.db` に保存します。
-3. MAGI が討論を実施し、結果・理由・総括を生成します。
-4. 生成された内容はデータベースに蓄積され、スレッドには最終結果のみ返信します。
+### MAGI 情報取得
 
-## 環境変数（主要項目）
+```bash
+GET /api/magi/info
+```
 
-| 変数名                     | 説明                                           |
-| -------------------------- | ---------------------------------------------- |
-| `DISCORD_TOKEN`            | Discord ボットトークン                         |
-| `DISCORD_FORUM_CHANNEL_ID` | 監視対象のフォーラムチャンネル ID              |
-| `AI_HOST` / `AI_PORT`      | LM Studio など推論サーバーのホストとポート     |
-| `AI_URL`                   | 単一の Chat Completion URL（個別 URL が無い場合に使用） |
-| `MELCHIOR_URL` / `BALTHASAR_URL` / `CASPER_URL` | 各 MAGI が参照する LM Studio の Chat Completion URL |
-| `AI_MODEL`                 | Chat Completion API に渡すモデル名             |
-| `TRANSCRIPTS_DIR`          | 途中経過テキストを保存するディレクトリ（未設定時は `./transcripts`） |
-| `MAGI_DEBUG`               | `1` を指定すると詳細ログを出力                |
-| `CONVERSATION_DB_PATH`     | `conversation.db` の保存パスを変更する場合に設定 |
+### 単体クエリ（個別MAGI）
 
-細かな討論パラメータ（ループ回数、タイムアウト、温度など）は `.env.example` を参照してください。
+```bash
+# MELCHIOR のみに質問
+POST /api/magi/melchior
+Content-Type: application/json
+{
+  "topic": "AIの倫理的使用について"
+}
 
-## 開発メモ
+# BALTHASAR のみに質問
+POST /api/magi/balthasar
 
-- ボットはフォーラム内の各スレッドを独立した議題とみなします。UUID をキーに履歴を検索できます。
-- LM Studio の Chat Completion API に依存しており、ネットワーク上でアクセス可能である必要があります。
-- 討論に必要なデバッグログは `MAGI_DEBUG=1` を設定することで標準出力に表示されます。
+# CASPER のみに質問
+POST /api/magi/casper
+```
+
+### 相談無しモード（Broadcast）
+
+3つのMAGIに独立して質問し、それぞれの回答を返します。MAGI同士は互いの回答を知りません。
+
+```bash
+POST /api/magi/broadcast
+Content-Type: application/json
+{
+  "topic": "新しいプロジェクトを始めるべきか"
+}
+```
+
+**レスポンス例:**
+```json
+{
+  "mode": "broadcast",
+  "results": [
+    { "name": "MELCHIOR-1", "decision": "可決", "reason": "期待値が高く..." },
+    { "name": "BALTHASAR-2", "decision": "条件付き可決", "reason": "リスク管理を..." },
+    { "name": "CASPER-3", "decision": "可決", "reason": "直感的に..." }
+  ]
+}
+```
+
+### 相談ありモード（Consultation）
+
+3つのMAGIが互いに討論し、最終判断を下します。
+
+```bash
+POST /api/magi/discuss
+Content-Type: application/json
+{
+  "topic": "AIが人間の仕事を代替することについて"
+}
+```
+
+**レスポンス例:**
+```json
+{
+  "mode": "consultation",
+  "final_decision": "条件付き可決",
+  "vote_breakdown": {
+    "MELCHIOR-1": "可決",
+    "BALTHASAR-2": "条件付き可決",
+    "CASPER-3": "否決"
+  },
+  "votes": [...],
+  "transcript": [
+    { "speaker": "MELCHIOR-1", "text": "...", "step": 0, "type": "initial_stance" },
+    { "speaker": "BALTHASAR-2", "text": "...", "step": 1, "type": "rebuttal" }
+  ]
+}
+```
+
+### システム利用状況
+
+```bash
+GET /api/system/usage
+```
+
+## 決定の種類
+
+MAGIは以下の5種類の決定を下すことができます：
+
+- **可決**: 賛成
+- **否決**: 反対
+- **判断保留**: 情報不足のため判断を保留
+- **条件付き可決**: 条件を満たせば賛成
+- **条件付き否決**: 条件を満たさなければ反対
+
+## 認証（オプション）
+
+`.env` で `API_KEY` を設定すると、すべての `/api/*` エンドポイントで認証が必要になります：
+
+```bash
+curl -H "X-API-Key: your_api_key" http://localhost:3000/api/magi/info
+```
+
+## 旧システムからの移行
+
+以前のDiscord Bot版のコードは `reference/` フォルダに移動されています。
 
 ## ライセンス
 
-MIT License
+MIT
