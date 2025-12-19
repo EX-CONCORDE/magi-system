@@ -1,0 +1,268 @@
+/**
+ * MAGI Brain API Server
+ * RESTful API for the MAGI System - provides endpoints for LLM consultations.
+ */
+
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const {
+    querySingleMagi,
+    broadcastToAllMagi,
+    runConsultation,
+    personalities,
+    MAGI_ENDPOINTS,
+} = require('./brain_core');
+const { getSystemUsage, getMagiHostsUsage } = require('./resource_monitor');
+
+// ============================================================================
+// Server Configuration
+// ============================================================================
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.API_KEY || null;
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Optional API Key authentication
+function authMiddleware(req, res, next) {
+    if (!API_KEY) {
+        return next(); // No API key required
+    }
+
+    const providedKey = req.headers['x-api-key'] || req.query.api_key;
+    if (providedKey !== API_KEY) {
+        return res.status(401).json({ error: 'Unauthorized: Invalid API key' });
+    }
+    next();
+}
+
+// Apply auth to all /api routes
+app.use('/api', authMiddleware);
+
+// ============================================================================
+// API Routes
+// ============================================================================
+
+/**
+ * Health check endpoint
+ */
+app.get('/health', (req, res) => {
+    res.json({
+        status: 'ok',
+        timestamp: new Date().toISOString(),
+        endpoints: MAGI_ENDPOINTS,
+    });
+});
+
+/**
+ * GET /api/magi/info
+ * Get information about available MAGI models and their personalities
+ */
+app.get('/api/magi/info', (req, res) => {
+    const info = Object.entries(personalities).map(([name, personality]) => ({
+        name,
+        endpoint: MAGI_ENDPOINTS[name],
+        personality_summary: personality.split('\n').slice(0, 3).join(' ').substring(0, 100) + '...',
+    }));
+
+    res.json({
+        available_models: info,
+        endpoints: {
+            single_query: 'POST /api/magi/:name',
+            broadcast: 'POST /api/magi/broadcast',
+            consultation: 'POST /api/magi/discuss',
+            system_usage: 'GET /api/system/usage',
+        },
+    });
+});
+
+/**
+ * POST /api/magi/melchior
+ * Query MELCHIOR-1 directly
+ */
+app.post('/api/magi/melchior', async (req, res) => {
+    try {
+        const { topic } = req.body;
+        if (!topic) {
+            return res.status(400).json({ error: 'Missing required field: topic' });
+        }
+
+        const result = await querySingleMagi('MELCHIOR-1', topic);
+        res.json(result);
+    } catch (error) {
+        console.error('[API] MELCHIOR error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * POST /api/magi/balthasar
+ * Query BALTHASAR-2 directly
+ */
+app.post('/api/magi/balthasar', async (req, res) => {
+    try {
+        const { topic } = req.body;
+        if (!topic) {
+            return res.status(400).json({ error: 'Missing required field: topic' });
+        }
+
+        const result = await querySingleMagi('BALTHASAR-2', topic);
+        res.json(result);
+    } catch (error) {
+        console.error('[API] BALTHASAR error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * POST /api/magi/casper
+ * Query CASPER-3 directly
+ */
+app.post('/api/magi/casper', async (req, res) => {
+    try {
+        const { topic } = req.body;
+        if (!topic) {
+            return res.status(400).json({ error: 'Missing required field: topic' });
+        }
+
+        const result = await querySingleMagi('CASPER-3', topic);
+        res.json(result);
+    } catch (error) {
+        console.error('[API] CASPER error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * POST /api/magi/broadcast
+ * MAGI (相談無し) - Query all three MAGIs independently without consultation
+ */
+app.post('/api/magi/broadcast', async (req, res) => {
+    try {
+        const { topic } = req.body;
+        if (!topic) {
+            return res.status(400).json({ error: 'Missing required field: topic' });
+        }
+
+        console.log(`[API] Broadcasting topic to all MAGI: "${topic.substring(0, 50)}..."`);
+        const result = await broadcastToAllMagi(topic);
+        res.json(result);
+    } catch (error) {
+        console.error('[API] Broadcast error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * POST /api/magi/discuss
+ * MAGI (相談あり) - Run full consultation with debate between MAGIs
+ */
+app.post('/api/magi/discuss', async (req, res) => {
+    try {
+        const { topic } = req.body;
+        if (!topic) {
+            return res.status(400).json({ error: 'Missing required field: topic' });
+        }
+
+        console.log(`[API] Starting MAGI consultation on: "${topic.substring(0, 50)}..."`);
+        const result = await runConsultation(topic);
+        res.json(result);
+    } catch (error) {
+        console.error('[API] Consultation error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * GET /api/system/usage
+ * SOURCE_usage - Get system resource usage (CPU/GPU/RAM)
+ */
+app.get('/api/system/usage', async (req, res) => {
+    try {
+        const usage = await getMagiHostsUsage();
+        res.json(usage);
+    } catch (error) {
+        console.error('[API] System usage error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * GET /api/system/local
+ * Get local system usage only
+ */
+app.get('/api/system/local', async (req, res) => {
+    try {
+        const usage = await getSystemUsage();
+        res.json(usage);
+    } catch (error) {
+        console.error('[API] Local usage error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// ============================================================================
+// Error Handling
+// ============================================================================
+
+// 404 handler
+app.use((req, res) => {
+    res.status(404).json({
+        error: 'Not Found',
+        message: `Endpoint ${req.method} ${req.path} does not exist`,
+        available_endpoints: [
+            'GET /health',
+            'GET /api/magi/info',
+            'POST /api/magi/melchior',
+            'POST /api/magi/balthasar',
+            'POST /api/magi/casper',
+            'POST /api/magi/broadcast',
+            'POST /api/magi/discuss',
+            'GET /api/system/usage',
+            'GET /api/system/local',
+        ],
+    });
+});
+
+// Global error handler
+app.use((err, req, res, next) => {
+    console.error('[API] Unhandled error:', err);
+    res.status(500).json({
+        error: 'Internal Server Error',
+        message: err.message,
+    });
+});
+
+// ============================================================================
+// Server Startup
+// ============================================================================
+
+app.listen(PORT, () => {
+    console.log('='.repeat(60));
+    console.log('  MAGI Brain API Server');
+    console.log('='.repeat(60));
+    console.log(`  Server running on: http://localhost:${PORT}`);
+    console.log('');
+    console.log('  MAGI Endpoints:');
+    console.log(`    MELCHIOR-1:  ${MAGI_ENDPOINTS['MELCHIOR-1']}`);
+    console.log(`    BALTHASAR-2: ${MAGI_ENDPOINTS['BALTHASAR-2']}`);
+    console.log(`    CASPER-3:    ${MAGI_ENDPOINTS['CASPER-3']}`);
+    console.log('');
+    console.log('  API Endpoints:');
+    console.log('    GET  /health              - Health check');
+    console.log('    GET  /api/magi/info       - MAGI information');
+    console.log('    POST /api/magi/melchior   - Query MELCHIOR');
+    console.log('    POST /api/magi/balthasar  - Query BALTHASAR');
+    console.log('    POST /api/magi/casper     - Query CASPER');
+    console.log('    POST /api/magi/broadcast  - Query all (相談無し)');
+    console.log('    POST /api/magi/discuss    - Consultation (相談あり)');
+    console.log('    GET  /api/system/usage    - System resource usage');
+    console.log('='.repeat(60));
+});
+
+module.exports = app;
