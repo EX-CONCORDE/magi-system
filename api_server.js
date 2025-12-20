@@ -30,6 +30,7 @@ const {
     isAnyThinking,
     getValidMagiNames,
 } = require('./thinking_flags');
+const path = require('path');
 
 // ============================================================================
 // Server Configuration
@@ -42,6 +43,9 @@ const API_KEY = process.env.API_KEY || null;
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+// Serve MAGI-Admin dashboard as static files at /admin
+app.use('/admin', express.static(path.join(__dirname, 'MAGI-Admin')));
 
 // Optional API Key authentication
 function authMiddleware(req, res, next) {

@@ -1,0 +1,16 @@
+{
+    "name": "magi-admin",
+    "version": "1.0.0",
+    "description": "MAGI System Admin Dashboard - NERV Style",
+    "scripts": {
+        "start": "npx -y serve . -l 3000",
+        "dev": "npx -y serve . -l 3000"
+    },
+    "keywords": [
+        "magi",
+        "dashboard",
+        "nerv"
+    ],
+    "author": "",
+    "license": "MIT"
+}
