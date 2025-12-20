@@ -349,17 +349,25 @@ MAGIホスト（LLMサーバー）のCPU/GPU/RAM使用状況を取得・報告�
 
 #### ホストエージェント
 
-MAGIホスト上で `magi_host_agent.js` を起動すると、定期的にBrain APIへリソース使用状況を報告します。
+`Client/` フォルダにMAGIホスト用エージェントが用意されています。
 
-**起動方法:**
+**セットアップ:**
+1. `Client/` フォルダをMAGIホストにコピー
+2. `npm install` で依存関係インストール
+3. `.env.example` を `.env` にコピーして設定
+
+**`.env` 設定例:**
+```ini
+BRAIN_API_URL=http://192.168.2.83:3000
+MAGI_NAME=MELCHIOR-1
+REPORT_INTERVAL=5000
+AGENT_PORT=3001
+```
+
+**起動:**
 ```bash
-# 環境変数設定
-export BRAIN_API_URL=http://brain-api:3000
-export MAGI_NAME=MELCHIOR-1
-export REPORT_INTERVAL=5000  # 5秒ごとに報告
-
-# エージェント起動
-node magi_host_agent.js
+cd Client
+npm start
 ```
 
 **エージェントのローカルAPI:**
