@@ -28,7 +28,6 @@ let usageHistoryChart = null;
 
 document.addEventListener('DOMContentLoaded', () => {
     // Load saved settings
-    document.getElementById('apiUrlInput').value = config.apiUrl;
     document.getElementById('refreshInterval').value = config.refreshInterval;
 
     // Start clock
@@ -623,10 +622,7 @@ function escapeHtml(text) {
 // ============================================================================
 
 function saveSettings() {
-    config.apiUrl = document.getElementById('apiUrlInput').value;
     config.refreshInterval = parseInt(document.getElementById('refreshInterval').value) || 5000;
-
-    localStorage.setItem('magiApiUrl', config.apiUrl);
     localStorage.setItem('magiRefreshInterval', config.refreshInterval.toString());
 
     // Restart polling with new settings
@@ -638,3 +634,183 @@ function saveSettings() {
 
     console.log('[MAGI Admin] Settings saved:', config);
 }
+
+// ============================================================================
+// Main Tab Switching
+// ============================================================================
+
+function switchMainTab(tabName) {
+    // Update tab buttons
+    document.querySelectorAll('.main-tab').forEach(tab => {
+        tab.classList.remove('active');
+    });
+    document.querySelector(`.main-tab[onclick*="${tabName}"]`).classList.add('active');
+
+    // Update content panels
+    document.getElementById('statusTabContent').style.display = tabName === 'status' ? 'block' : 'none';
+    document.getElementById('testerTabContent').style.display = tabName === 'tester' ? 'block' : 'none';
+}
+
+// ============================================================================
+// API Tester
+// ============================================================================
+
+let testerState = {
+    mode: 'individual',
+    targetMagi: 'MELCHIOR-1',
+    topic: ''
+};
+
+function selectTestMode(mode) {
+    testerState.mode = mode;
+
+    // Update mode buttons
+    document.querySelectorAll('.mode-option').forEach(opt => {
+        opt.classList.toggle('active', opt.dataset.mode === mode);
+    });
+
+    // Show/hide MAGI selector for individual mode
+    document.getElementById('individualOptions').style.display = mode === 'individual' ? 'block' : 'none';
+}
+
+function selectTargetMagi(magiName) {
+    testerState.targetMagi = magiName;
+
+    // Update MAGI buttons
+    document.querySelectorAll('.magi-select-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.magi === magiName);
+    });
+}
+
+async function sendTestRequest() {
+    const topic = document.getElementById('testTopic').value.trim();
+    if (!topic) {
+        alert('Please enter a topic or prompt');
+        return;
+    }
+
+    testerState.topic = topic;
+
+    const btn = document.getElementById('sendTestBtn');
+    const responseArea = document.getElementById('testerResponse');
+
+    // Show loading state
+    btn.disabled = true;
+    btn.classList.add('loading');
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> PROCESSING...';
+    responseArea.innerHTML = '<span class="text-muted">Sending request...</span>';
+
+    try {
+        let endpoint, body;
+
+        switch (testerState.mode) {
+            case 'individual':
+                endpoint = `/api/magi/${testerState.targetMagi.toLowerCase().replace('-', '')}`;
+                body = {
+                    messages: [{ role: 'user', content: topic }]
+                };
+                break;
+            case 'broadcast':
+                endpoint = '/api/magi/broadcast';
+                body = {
+                    messages: [{ role: 'user', content: topic }]
+                };
+                break;
+            case 'discuss':
+                endpoint = '/api/magi/discuss';
+                body = {
+                    topic: topic
+                };
+                break;
+        }
+
+        console.log(`[API Tester] ${testerState.mode}: ${endpoint}`);
+
+        const response = await fetch(`${config.apiUrl}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+
+        const data = await response.json();
+
+        // Format and display response
+        responseArea.innerHTML = formatTesterResponse(data, testerState.mode);
+
+    } catch (error) {
+        console.error('[API Tester] Error:', error);
+        responseArea.innerHTML = `<span style="color: var(--nerv-red);">Error: ${escapeHtml(error.message)}</span>`;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('loading');
+        btn.innerHTML = '<i class="bi bi-send"></i> SEND REQUEST';
+    }
+}
+
+function formatTesterResponse(data, mode) {
+    let html = '';
+
+    if (mode === 'individual') {
+        // Single MAGI response
+        html = `<div style="color: var(--nerv-green);">${escapeHtml(data.response || data.content || JSON.stringify(data, null, 2))}</div>`;
+    } else if (mode === 'broadcast') {
+        // Multiple MAGI responses
+        html = '<div class="broadcast-responses">';
+        const magiNames = ['MELCHIOR-1', 'BALTHASAR-2', 'CASPER-3'];
+        magiNames.forEach(name => {
+            const resp = data[name] || data.responses?.[name];
+            html += `
+                <div style="margin-bottom: 15px;">
+                    <div style="color: var(--nerv-orange); font-weight: bold; margin-bottom: 5px;">${name}</div>
+                    <div style="padding-left: 10px; border-left: 2px solid var(--nerv-orange);">
+                        ${escapeHtml(resp?.response || resp?.content || resp || '-')}
+                    </div>
+                </div>
+            `;
+        });
+        html += '</div>';
+    } else if (mode === 'discuss') {
+        // Discussion with transcript
+        html = '<div class="discuss-response">';
+
+        // Decision
+        if (data.decision) {
+            html += `<div style="color: var(--nerv-green); font-size: 1.2rem; font-weight: bold; margin-bottom: 15px;">
+                Decision: ${escapeHtml(data.decision)}
+            </div>`;
+        }
+
+        // Transcript
+        if (data.transcript && data.transcript.length > 0) {
+            html += '<div style="margin-bottom: 15px;"><strong>Transcript:</strong></div>';
+            data.transcript.forEach(entry => {
+                html += `<div style="margin-bottom: 10px;">
+                    <span style="color: var(--nerv-orange);">${escapeHtml(entry.speaker || '?')}:</span>
+                    ${escapeHtml(entry.message || entry.content || '')}
+                </div>`;
+            });
+        }
+
+        // Final responses
+        if (data.responses) {
+            html += '<div style="margin-top: 20px;"><strong>Final Responses:</strong></div>';
+            Object.entries(data.responses).forEach(([name, resp]) => {
+                html += `
+                    <div style="margin: 10px 0;">
+                        <div style="color: var(--nerv-orange);">${name}</div>
+                        <div style="padding-left: 10px; border-left: 2px solid var(--nerv-orange);">
+                            ${escapeHtml(resp?.response || resp?.content || resp || '-')}
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        html += '</div>';
+    } else {
+        html = `<pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
+    }
+
+    return html;
+}
+
