@@ -239,6 +239,182 @@ APIの利用履歴、トークン消費量、システム使用状況を追跡�
 **ストレージ:**
 履歴データはプロジェクトルートの `history.db` (SQLite) に保存されます。環境変数 `HISTORY_DB_PATH` で保存先を変更可能です。
 
+### 2.6. MAGI思考状態 (Thinking Status API)
+各MAGIの現在の処理状態（思考中か否か）を取得・更新する機能です。外部アプリがMAGIの表示ステータスを変更するためにポーリングできます。
+
+#### 状態取得
+
+**エンドポイント:** `GET /api/magi/status`
+
+**機能概要:**
+全MAGIの現在の思考状態を取得します。外部アプリケーションがこのAPIをポーリングして、MAGIの処理状態をリアルタイムに表示できます。
+
+**レスポンス:**
+```json
+{
+  "any_thinking": true,
+  "magi": {
+    "MELCHIOR-1": {
+      "thinking": true,
+      "topic": "人類補完計画について",
+      "started_at": "2024-12-20T10:30:00.000Z"
+    },
+    "BALTHASAR-2": {
+      "thinking": false,
+      "topic": null,
+      "started_at": null
+    },
+    "CASPER-3": {
+      "thinking": false,
+      "topic": null,
+      "started_at": null
+    }
+  }
+}
+```
+
+| フィールド | 型 | 説明 |
+| :--- | :--- | :--- |
+| `any_thinking` | boolean | いずれかのMAGIが思考中であれば `true` |
+| `magi` | object | 各MAGIの詳細状態 |
+| `magi[名前].thinking` | boolean | 思考中であれば `true` |
+| `magi[名前].topic` | string\|null | 処理中のトピック（最大100文字） |
+| `magi[名前].started_at` | string\|null | 思考開始時刻（ISO 8601形式） |
+
+#### 状態更新（MAGIホスト用）
+
+**エンドポイント:** `POST /api/magi/status/update`
+
+**機能概要:**
+MAGIホスト（LLMサーバー）が自身の処理状態をBrain APIに通知するためのエンドポイントです。
+
+**リクエスト:**
+```json
+{
+  "name": "MELCHIOR-1",
+  "thinking": true,
+  "topic": "処理中のトピック"
+}
+```
+
+| フィールド | 型 | 必須 | 説明 |
+| :--- | :--- | :--- | :--- |
+| `name` | string | ✓ | MAGI名 (MELCHIOR-1, BALTHASAR-2, CASPER-3) |
+| `thinking` | boolean | ✓ | `true` で思考開始、`false` で思考終了 |
+| `topic` | string | - | 処理中のトピック（任意） |
+
+**レスポンス:**
+```json
+{
+  "success": true,
+  "status": {
+    "thinking": true,
+    "topic": "処理中のトピック",
+    "started_at": "2024-12-20T10:30:00.000Z"
+  }
+}
+```
+
+#### MAGIホスト用クライアント
+
+MAGIホスト上で動作するNode.jsクライアント `magi_notify_client.js` が提供されています。
+
+**使用例:**
+```javascript
+const notifier = require('./magi_notify_client');
+
+// 設定（環境変数でも可）
+notifier.configure({
+  brainApiUrl: 'http://brain-api:3000',
+  magiName: 'MELCHIOR-1',
+  apiKey: 'your-api-key'  // 任意
+});
+
+// 処理開始時
+await notifier.notifyThinking('処理中のトピック');
+
+// 処理終了時
+await notifier.notifyIdle();
+```
+
+**環境変数:**
+| 変数名 | デフォルト | 説明 |
+| :--- | :--- | :--- |
+| `BRAIN_API_URL` | `http://localhost:3000` | Brain APIサーバーのURL |
+| `MAGI_NAME` | `MELCHIOR-1` | このMAGIインスタンスの名前 |
+| `BRAIN_API_KEY` | (なし) | Brain API認証キー（任意） |
+
+### 2.7. MAGIホストリソース使用状況 (Host Usage API)
+MAGIホスト（LLMサーバー）のCPU/GPU/RAM使用状況を取得・報告する機能です。
+
+#### ホストエージェント
+
+MAGIホスト上で `magi_host_agent.js` を起動すると、定期的にBrain APIへリソース使用状況を報告します。
+
+**起動方法:**
+```bash
+# 環境変数設定
+export BRAIN_API_URL=http://brain-api:3000
+export MAGI_NAME=MELCHIOR-1
+export REPORT_INTERVAL=5000  # 5秒ごとに報告
+
+# エージェント起動
+node magi_host_agent.js
+```
+
+**エージェントのローカルAPI:**
+| エンドポイント | メソッド | 用途 |
+| :--- | :--- | :--- |
+| `/thinking` | POST | 思考開始通知（LLMサーバーから呼び出し） |
+| `/idle` | POST | 思考終了通知 |
+| `/status` | GET | 現在のステータス取得 |
+| `/health` | GET | ヘルスチェック |
+
+#### 使用状況取得
+
+**エンドポイント:** `GET /api/magi/usage`
+
+**レスポンス:**
+```json
+{
+  "magi": {
+    "MELCHIOR-1": {
+      "cpu_load": 45.2,
+      "memory_used_gb": 12.4,
+      "memory_total_gb": 32.0,
+      "memory_usage_percent": 38.75,
+      "gpu_load": 85.0,
+      "gpu_memory_used_gb": 20.5,
+      "gpu_memory_total_gb": 24.0,
+      "reported_at": "2024-12-20T10:30:00.000Z",
+      "received_at": "2024-12-20T10:30:01.000Z"
+    },
+    "BALTHASAR-2": null,
+    "CASPER-3": null
+  },
+  "timestamp": "2024-12-20T10:30:05.000Z"
+}
+```
+
+#### 使用状況報告（MAGIホスト用）
+
+**エンドポイント:** `POST /api/magi/usage/report`
+
+**リクエスト:**
+```json
+{
+  "magi_name": "MELCHIOR-1",
+  "cpu_load": 45.2,
+  "memory_used_gb": 12.4,
+  "memory_total_gb": 32.0,
+  "memory_usage_percent": 38.75,
+  "gpu_load": 85.0,
+  "gpu_memory_used_gb": 20.5,
+  "gpu_memory_total_gb": 24.0,
+  "timestamp": "2024-12-20T10:30:00.000Z"
+}
+```
+
 ---
 
 ## 3. データ定義

@@ -4,6 +4,7 @@
  */
 
 require('dotenv').config();
+const { setThinking, clearThinking } = require('./thinking_flags');
 
 // ============================================================================
 // Constants & Configuration
@@ -194,6 +195,10 @@ async function callMagi(name, messages, options = {}) {
     maxTokens = DELIBERATION_CONFIG.maxDiscussionTokens,
   } = options;
 
+  // Extract topic from user message for flag tracking
+  const topicPreview = messages[1]?.content?.substring(0, 50) || null;
+  setThinking(name, topicPreview);
+
   try {
     const response = await fetch(getMagiEndpoint(name), {
       method: 'POST',
@@ -223,6 +228,8 @@ async function callMagi(name, messages, options = {}) {
   } catch (error) {
     console.error(`[MAGI] callMagi error for ${name}:`, error.message);
     return { text: `${name}として、この議題について更なる検討が必要だと考えます。`, tokens_used: 0 };
+  } finally {
+    clearThinking(name);
   }
 }
 
