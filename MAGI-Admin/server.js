@@ -19,8 +19,19 @@ console.log(`  Dashboard:  http://localhost:${PORT}`);
 console.log(`  Brain API:  ${BRAIN_API_URL} (proxied)`);
 console.log('='.repeat(60));
 
+// Disable caching for development/debugging
+app.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    next();
+});
+
 // Serve static files
-app.use(express.static(path.join(__dirname, '.')));
+app.use(express.static(path.join(__dirname, '.'), {
+    etag: false,
+    lastModified: false
+}));
 
 // Proxy all /api/* requests to Brain API
 app.use('/api', async (req, res) => {
