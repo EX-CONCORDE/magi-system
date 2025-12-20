@@ -8,7 +8,7 @@
 // ============================================================================
 
 let config = {
-    apiUrl: localStorage.getItem('magiApiUrl') || 'http://localhost:3000',
+    apiUrl: localStorage.getItem('magiApiUrl') || '',  // Empty = same origin (uses proxy)
     refreshInterval: parseInt(localStorage.getItem('magiRefreshInterval')) || 5000,
 };
 

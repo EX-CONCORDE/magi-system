@@ -2,9 +2,13 @@
     "name": "magi-admin",
     "version": "1.0.0",
     "description": "MAGI System Admin Dashboard - NERV Style",
+    "main": "server.js",
     "scripts": {
-        "start": "npx -y serve . -l 3000",
-        "dev": "npx -y serve . -l 3000"
+        "start": "node server.js",
+        "dev": "node server.js"
+    },
+    "dependencies": {
+        "express": "^4.18.2"
     },
     "keywords": [
         "magi",
