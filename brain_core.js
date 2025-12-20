@@ -181,7 +181,7 @@ function cleanLLMResponse(raw) {
  * @param {string} name - MAGI name (MELCHIOR-1, BALTHASAR-2, CASPER-3)
  * @param {object} messages - Array of {role, content} message objects
  * @param {object} options - temperature, max_tokens, etc.
- * @returns {Promise<string>} - The model's response text
+ * @returns {Promise<object>} - { text, tokens_used }
  */
 async function callMagi(name, messages, options = {}) {
   const {
@@ -207,10 +207,17 @@ async function callMagi(name, messages, options = {}) {
     }
 
     const data = await response.json();
-    return (data.choices?.[0]?.message?.content || '').trim();
+    const text = (data.choices?.[0]?.message?.content || '').trim();
+
+    // Extract token usage from response (OpenAI-compatible format)
+    const tokensUsed = data.usage?.total_tokens ||
+      (data.usage?.prompt_tokens || 0) + (data.usage?.completion_tokens || 0) ||
+      0;
+
+    return { text, tokens_used: tokensUsed };
   } catch (error) {
     console.error(`[MAGI] callMagi error for ${name}:`, error.message);
-    return `${name}として、この議題について更なる検討が必要だと考えます。`;
+    return { text: `${name}として、この議題について更なる検討が必要だと考えます。`, tokens_used: 0 };
   }
 }
 
@@ -243,7 +250,7 @@ async function querySingleMagi(magiName, topic) {
 上記の議題について、あなたの人格に基づいて判断してください。
 必ず「決定: 理由」の形式で回答すること。`;
 
-  const rawResponse = await callMagi(magiName, [
+  const { text: rawResponse, tokens_used } = await callMagi(magiName, [
     { role: 'system', content: systemPrompt },
     { role: 'user', content: userPrompt },
   ], {
@@ -260,6 +267,7 @@ async function querySingleMagi(magiName, topic) {
     decision,
     reason: formattedReason,
     raw_response: rawResponse,
+    tokens_used,
   };
 }
 
@@ -270,14 +278,17 @@ async function querySingleMagi(magiName, topic) {
 /**
  * Query all three MAGI models independently (parallel, no interaction)
  * @param {string} topic - The topic/question to broadcast
- * @returns {Promise<object>} - { mode, results: [...] }
+ * @returns {Promise<object>} - { mode, results: [...], tokens_used }
  */
 async function broadcastToAllMagi(topic) {
   const magiNames = Object.keys(personalities);
-  
+
   const results = await Promise.all(
     magiNames.map(name => querySingleMagi(name, topic))
   );
+
+  // Calculate total tokens used
+  const totalTokens = results.reduce((sum, r) => sum + (r.tokens_used || 0), 0);
 
   return {
     mode: 'broadcast',
@@ -286,6 +297,7 @@ async function broadcastToAllMagi(topic) {
       decision: r.decision,
       reason: r.reason,
     })),
+    tokens_used: totalTokens,
   };
 }
 
@@ -299,6 +311,7 @@ class MagiConsultation {
     this.transcript = [];
     this.lastUtterances = {};
     this.conversationHistory = `議題: "${topic}"\n\n`;
+    this.totalTokensUsed = 0; // Track total tokens used in consultation
   }
 
   appendHistory(line) {
@@ -348,14 +361,15 @@ class MagiConsultation {
       magiNames.map(name => this.getMagiDiscussionResponse(name, instruction))
     );
 
-    results.forEach((text, i) => {
+    results.forEach(({ text, tokens_used }, i) => {
+      this.totalTokensUsed += tokens_used;
       this.recordUtterance(magiNames[i], text, 0, 'initial_stance');
     });
   }
 
   async runDebateRound(loopNumber) {
     const magiNames = Object.keys(personalities);
-    
+
     // Ask each MAGI for their next move
     const moves = await Promise.all(
       magiNames.map(name => this.getMagiNextMove(name, loopNumber))
@@ -375,7 +389,7 @@ class MagiConsultation {
 
   async getMagiNextMove(name, loopNumber) {
     const otherMagis = Object.keys(personalities).filter(n => n !== name);
-    
+
     const systemPrompt = `${name} MAGI. 次の議論でのあなたの行動を決定してください。`;
     const userPrompt = `議題: "${this.topic}"
 
@@ -396,13 +410,15 @@ TARGET は ${otherMagis.join(', ')} または ALL
 例: REBUTTAL,BALTHASAR-2`;
 
     try {
-      const response = await callMagi(name, [
+      const { text: response, tokens_used } = await callMagi(name, [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ], {
         temperature: DELIBERATION_CONFIG.decisionTemperature,
         maxTokens: 32,
       });
+
+      this.totalTokensUsed += tokens_used;
 
       const parsed = response.replace(/\s/g, '').split(',');
       const action = parsed[0] || 'STATEMENT';
@@ -462,7 +478,8 @@ TARGET は ${otherMagis.join(', ')} または ALL
       instruction = `全員に向けて意見を述べてください。日本語で2〜3文で回答。`;
     }
 
-    const response = await this.getMagiDiscussionResponse(speaker, instruction);
+    const { text: response, tokens_used } = await this.getMagiDiscussionResponse(speaker, instruction);
+    this.totalTokensUsed += tokens_used;
     this.recordUtterance(speaker, response, loopNumber, action.toLowerCase());
   }
 
@@ -517,13 +534,15 @@ ${this.conversationHistory}
 上記を踏まえ、あなたの人格に基づいて最終判断してください。
 必ず「決定: 理由」の形式で回答すること。`;
 
-    const rawResponse = await callMagi(name, [
+    const { text: rawResponse, tokens_used } = await callMagi(name, [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ], {
       temperature: DELIBERATION_CONFIG.decisionTemperature,
       maxTokens: DELIBERATION_CONFIG.maxDecisionTokens,
     });
+
+    this.totalTokensUsed += tokens_used;
 
     let cleaned = cleanLLMResponse(rawResponse);
     if (!cleaned || cleaned.length < 3) {
@@ -585,6 +604,7 @@ ${this.conversationHistory}
         reason: v.reason,
       })),
       transcript: this.transcript,
+      tokens_used: this.totalTokensUsed,
     };
   }
 }
