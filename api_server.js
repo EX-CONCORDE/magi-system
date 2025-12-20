@@ -15,6 +15,14 @@ const {
     MAGI_ENDPOINTS,
 } = require('./brain_core');
 const { getSystemUsage, getMagiHostsUsage } = require('./resource_monitor');
+const {
+    initDatabase,
+    addTokenUsage,
+    recordTopicTokens,
+    recordUsage,
+    recordApiCall,
+    getAllHistory,
+} = require('./history_db');
 
 // ============================================================================
 // Server Configuration
@@ -93,6 +101,13 @@ app.post('/api/magi/melchior', async (req, res) => {
         }
 
         const result = await querySingleMagi('MELCHIOR-1', topic);
+
+        // Record to history
+        const tokensUsed = result.tokens_used || 0;
+        addTokenUsage(tokensUsed);
+        recordTopicTokens(topic, tokensUsed);
+        recordApiCall('/api/magi/melchior', 'POST', { topic }, result, tokensUsed);
+
         res.json(result);
     } catch (error) {
         console.error('[API] MELCHIOR error:', error.message);
@@ -112,6 +127,13 @@ app.post('/api/magi/balthasar', async (req, res) => {
         }
 
         const result = await querySingleMagi('BALTHASAR-2', topic);
+
+        // Record to history
+        const tokensUsed = result.tokens_used || 0;
+        addTokenUsage(tokensUsed);
+        recordTopicTokens(topic, tokensUsed);
+        recordApiCall('/api/magi/balthasar', 'POST', { topic }, result, tokensUsed);
+
         res.json(result);
     } catch (error) {
         console.error('[API] BALTHASAR error:', error.message);
@@ -131,6 +153,13 @@ app.post('/api/magi/casper', async (req, res) => {
         }
 
         const result = await querySingleMagi('CASPER-3', topic);
+
+        // Record to history
+        const tokensUsed = result.tokens_used || 0;
+        addTokenUsage(tokensUsed);
+        recordTopicTokens(topic, tokensUsed);
+        recordApiCall('/api/magi/casper', 'POST', { topic }, result, tokensUsed);
+
         res.json(result);
     } catch (error) {
         console.error('[API] CASPER error:', error.message);
@@ -151,6 +180,13 @@ app.post('/api/magi/broadcast', async (req, res) => {
 
         console.log(`[API] Broadcasting topic to all MAGI: "${topic.substring(0, 50)}..."`);
         const result = await broadcastToAllMagi(topic);
+
+        // Record to history
+        const tokensUsed = result.tokens_used || 0;
+        addTokenUsage(tokensUsed);
+        recordTopicTokens(topic, tokensUsed);
+        recordApiCall('/api/magi/broadcast', 'POST', { topic }, result, tokensUsed);
+
         res.json(result);
     } catch (error) {
         console.error('[API] Broadcast error:', error.message);
@@ -171,6 +207,13 @@ app.post('/api/magi/discuss', async (req, res) => {
 
         console.log(`[API] Starting MAGI consultation on: "${topic.substring(0, 50)}..."`);
         const result = await runConsultation(topic);
+
+        // Record to history (includes full transcript for discuss)
+        const tokensUsed = result.tokens_used || 0;
+        addTokenUsage(tokensUsed);
+        recordTopicTokens(topic, tokensUsed);
+        recordApiCall('/api/magi/discuss', 'POST', { topic }, result, tokensUsed);
+
         res.json(result);
     } catch (error) {
         console.error('[API] Consultation error:', error.message);
@@ -185,6 +228,12 @@ app.post('/api/magi/discuss', async (req, res) => {
 app.get('/api/system/usage', async (req, res) => {
     try {
         const usage = await getMagiHostsUsage();
+
+        // Record to usage history
+        if (usage.api_server) {
+            recordUsage(usage.api_server);
+        }
+
         res.json(usage);
     } catch (error) {
         console.error('[API] System usage error:', error.message);
@@ -199,9 +248,27 @@ app.get('/api/system/usage', async (req, res) => {
 app.get('/api/system/local', async (req, res) => {
     try {
         const usage = await getSystemUsage();
+
+        // Record to usage history
+        recordUsage(usage);
+
         res.json(usage);
     } catch (error) {
         console.error('[API] Local usage error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * GET /api/history
+ * Get history data (tokens, topics, usage, API calls)
+ */
+app.get('/api/history', (req, res) => {
+    try {
+        const history = getAllHistory();
+        res.json(history);
+    } catch (error) {
+        console.error('[API] History error:', error.message);
         res.status(500).json({ error: error.message });
     }
 });
@@ -225,6 +292,7 @@ app.use((req, res) => {
             'POST /api/magi/discuss',
             'GET /api/system/usage',
             'GET /api/system/local',
+            'GET /api/history',
         ],
     });
 });
@@ -241,6 +309,9 @@ app.use((err, req, res, next) => {
 // ============================================================================
 // Server Startup
 // ============================================================================
+
+// Initialize database before starting server
+initDatabase();
 
 app.listen(PORT, () => {
     console.log('='.repeat(60));
@@ -262,6 +333,8 @@ app.listen(PORT, () => {
     console.log('    POST /api/magi/broadcast  - Query all (相談無し)');
     console.log('    POST /api/magi/discuss    - Consultation (相談あり)');
     console.log('    GET  /api/system/usage    - System resource usage');
+    console.log('    GET  /api/system/local    - Local system usage');
+    console.log('    GET  /api/history         - History data');
     console.log('='.repeat(60));
 });
 
