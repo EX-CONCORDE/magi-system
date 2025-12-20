@@ -23,6 +23,13 @@ const {
     recordApiCall,
     getAllHistory,
 } = require('./history_db');
+const {
+    setThinking,
+    clearThinking,
+    getStatus,
+    isAnyThinking,
+    getValidMagiNames,
+} = require('./thinking_flags');
 
 // ============================================================================
 // Server Configuration
@@ -85,6 +92,8 @@ app.get('/api/magi/info', (req, res) => {
             broadcast: 'POST /api/magi/broadcast',
             consultation: 'POST /api/magi/discuss',
             system_usage: 'GET /api/system/usage',
+            thinking_status: 'GET /api/magi/status',
+            thinking_update: 'POST /api/magi/status/update',
         },
     });
 });
@@ -273,6 +282,130 @@ app.get('/api/history', (req, res) => {
     }
 });
 
+/**
+ * GET /api/magi/status
+ * Get current thinking status of all MAGI
+ * For external apps to poll and display MAGI status
+ */
+app.get('/api/magi/status', (req, res) => {
+    try {
+        const status = getStatus();
+        res.json({
+            any_thinking: isAnyThinking(),
+            magi: status,
+        });
+    } catch (error) {
+        console.error('[API] Status error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * POST /api/magi/status/update
+ * Update thinking status for a MAGI
+ * For MAGI hosts to notify Brain API of their processing state
+ * 
+ * Request body:
+ *   name: string - MAGI name (MELCHIOR-1, BALTHASAR-2, CASPER-3)
+ *   thinking: boolean - Whether the MAGI is currently thinking
+ *   topic: string (optional) - The topic being processed
+ */
+app.post('/api/magi/status/update', (req, res) => {
+    try {
+        const { name, thinking, topic } = req.body;
+
+        if (!name) {
+            return res.status(400).json({ error: 'Missing required field: name' });
+        }
+
+        const validNames = getValidMagiNames();
+        if (!validNames.includes(name)) {
+            return res.status(400).json({
+                error: `Invalid MAGI name: ${name}. Valid names: ${validNames.join(', ')}`
+            });
+        }
+
+        if (thinking) {
+            setThinking(name, topic || null);
+        } else {
+            clearThinking(name);
+        }
+
+        const updatedStatus = getStatus()[name];
+        res.json({
+            success: true,
+            status: updatedStatus
+        });
+    } catch (error) {
+        console.error('[API] Status update error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Store for MAGI host usage reports (in-memory)
+const magiUsageReports = {
+    'MELCHIOR-1': null,
+    'BALTHASAR-2': null,
+    'CASPER-3': null,
+};
+
+/**
+ * POST /api/magi/usage/report
+ * Receive system usage report from MAGI host agent
+ */
+app.post('/api/magi/usage/report', (req, res) => {
+    try {
+        const { magi_name, cpu_load, memory_used_gb, memory_total_gb, memory_usage_percent,
+            gpu_load, gpu_memory_used_gb, gpu_memory_total_gb, timestamp } = req.body;
+
+        if (!magi_name) {
+            return res.status(400).json({ error: 'Missing required field: magi_name' });
+        }
+
+        const validNames = getValidMagiNames();
+        if (!validNames.includes(magi_name)) {
+            return res.status(400).json({
+                error: `Invalid MAGI name: ${magi_name}. Valid names: ${validNames.join(', ')}`
+            });
+        }
+
+        magiUsageReports[magi_name] = {
+            cpu_load,
+            memory_used_gb,
+            memory_total_gb,
+            memory_usage_percent,
+            gpu_load,
+            gpu_memory_used_gb,
+            gpu_memory_total_gb,
+            reported_at: timestamp || new Date().toISOString(),
+            received_at: new Date().toISOString(),
+        };
+
+        console.log(`[API] Usage report from ${magi_name}: CPU=${cpu_load}%, RAM=${memory_usage_percent}%, GPU=${gpu_load ?? 'N/A'}%`);
+
+        res.json({ success: true, magi_name });
+    } catch (error) {
+        console.error('[API] Usage report error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+/**
+ * GET /api/magi/usage
+ * Get all MAGI host usage reports
+ */
+app.get('/api/magi/usage', (req, res) => {
+    try {
+        res.json({
+            magi: magiUsageReports,
+            timestamp: new Date().toISOString(),
+        });
+    } catch (error) {
+        console.error('[API] Usage get error:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 // ============================================================================
 // Error Handling
 // ============================================================================
@@ -293,6 +426,10 @@ app.use((req, res) => {
             'GET /api/system/usage',
             'GET /api/system/local',
             'GET /api/history',
+            'GET /api/magi/status',
+            'POST /api/magi/status/update',
+            'GET /api/magi/usage',
+            'POST /api/magi/usage/report',
         ],
     });
 });
@@ -325,16 +462,20 @@ app.listen(PORT, () => {
     console.log(`    CASPER-3:    ${MAGI_ENDPOINTS['CASPER-3']}`);
     console.log('');
     console.log('  API Endpoints:');
-    console.log('    GET  /health              - Health check');
-    console.log('    GET  /api/magi/info       - MAGI information');
-    console.log('    POST /api/magi/melchior   - Query MELCHIOR');
-    console.log('    POST /api/magi/balthasar  - Query BALTHASAR');
-    console.log('    POST /api/magi/casper     - Query CASPER');
-    console.log('    POST /api/magi/broadcast  - Query all (相談無し)');
-    console.log('    POST /api/magi/discuss    - Consultation (相談あり)');
-    console.log('    GET  /api/system/usage    - System resource usage');
-    console.log('    GET  /api/system/local    - Local system usage');
-    console.log('    GET  /api/history         - History data');
+    console.log('    GET  /health               - Health check');
+    console.log('    GET  /api/magi/info        - MAGI information');
+    console.log('    POST /api/magi/melchior    - Query MELCHIOR');
+    console.log('    POST /api/magi/balthasar   - Query BALTHASAR');
+    console.log('    POST /api/magi/casper      - Query CASPER');
+    console.log('    POST /api/magi/broadcast   - Query all (相談無し)');
+    console.log('    POST /api/magi/discuss     - Consultation (相談あり)');
+    console.log('    GET  /api/system/usage     - System resource usage');
+    console.log('    GET  /api/system/local     - Local system usage');
+    console.log('    GET  /api/history          - History data');
+    console.log('    GET  /api/magi/status      - MAGI thinking status');
+    console.log('    POST /api/magi/status/update - Update thinking status');
+    console.log('    GET  /api/magi/usage       - MAGI host usage');
+    console.log('    POST /api/magi/usage/report - Report host usage');
     console.log('='.repeat(60));
 });
 
