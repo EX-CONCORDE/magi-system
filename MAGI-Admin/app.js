@@ -27,8 +27,11 @@ let usageHistoryChart = null;
 // ============================================================================
 
 document.addEventListener('DOMContentLoaded', () => {
-    // Load saved settings
-    document.getElementById('refreshInterval').value = config.refreshInterval;
+    // Load saved settings (with null check)
+    const refreshIntervalInput = document.getElementById('refreshInterval');
+    if (refreshIntervalInput) {
+        refreshIntervalInput.value = config.refreshInterval;
+    }
 
     // Start clock
     updateClock();
