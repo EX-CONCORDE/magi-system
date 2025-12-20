@@ -428,17 +428,18 @@ function buildResponseDetail(item, responseData) {
                     <div class="response-label"><i class="bi bi-journal-text"></i> DEBATE TRANSCRIPT</div>
                     <div class="response-content">`;
             responseData.transcript.forEach(entry => {
-                html += `<div><strong>${escapeHtml(entry.speaker || 'Unknown')}:</strong> ${escapeHtml(entry.message || entry.content || '')}</div>`;
+                html += `<div><strong>${escapeHtml(entry.name || entry.speaker || 'Unknown')}:</strong> ${escapeHtml(entry.content || entry.message || '')}</div>`;
             });
             html += `</div></div>`;
         }
 
-        // Final Decision
-        if (responseData.decision) {
+        // Final Decision (API returns final_decision)
+        const decision = responseData.final_decision || responseData.decision;
+        if (decision) {
             html += `
                 <div class="response-section">
                     <div class="response-label"><i class="bi bi-check-circle"></i> FINAL DECISION</div>
-                    <div class="response-content" style="color: var(--nerv-green); font-weight: bold;">${escapeHtml(responseData.decision)}</div>
+                    <div class="response-content" style="color: var(--nerv-green); font-weight: bold;">${escapeHtml(decision)}</div>
                 </div>
             `;
         }
@@ -776,20 +777,21 @@ function formatTesterResponse(data, mode) {
         // Discussion with transcript
         html = '<div class="discuss-response">';
 
-        // Decision
-        if (data.decision) {
+        // Decision (API returns final_decision)
+        const decision = data.final_decision || data.decision;
+        if (decision) {
             html += `<div style="color: var(--nerv-green); font-size: 1.2rem; font-weight: bold; margin-bottom: 15px;">
-                Decision: ${escapeHtml(data.decision)}
+                Decision: ${escapeHtml(decision)}
             </div>`;
         }
 
-        // Transcript
+        // Transcript (API uses name and content, not speaker and message)
         if (data.transcript && data.transcript.length > 0) {
             html += '<div style="margin-bottom: 15px;"><strong>Transcript:</strong></div>';
             data.transcript.forEach(entry => {
                 html += `<div style="margin-bottom: 10px;">
-                    <span style="color: var(--nerv-orange);">${escapeHtml(entry.speaker || '?')}:</span>
-                    ${escapeHtml(entry.message || entry.content || '')}
+                    <span style="color: var(--nerv-orange);">${escapeHtml(entry.name || entry.speaker || '?')}:</span>
+                    ${escapeHtml(entry.content || entry.message || '')}
                 </div>`;
             });
         }
