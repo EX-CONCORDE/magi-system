@@ -312,26 +312,169 @@ function updateHistoryDisplay(data) {
         topicsContainer.innerHTML = '<div class="topic-item">No recent topics</div>';
     }
 
-    // API History Table
+    // API History Table with expandable details
     const tableBody = document.getElementById('apiHistoryTable');
     if (data.api_history && data.api_history.length > 0) {
-        tableBody.innerHTML = data.api_history.map(item => `
-            <tr>
-                <td>${formatTimestamp(item.created_at)}</td>
-                <td>${escapeHtml(item.endpoint)}</td>
-                <td><span class="badge bg-primary">${item.method}</span></td>
-                <td>${item.tokens_used || 0}</td>
-                <td><span class="badge bg-success">OK</span></td>
-            </tr>
-        `).join('');
+        let html = '';
+        data.api_history.forEach((item, index) => {
+            // Parse response data
+            let responseData = null;
+            try {
+                responseData = item.response_body ? JSON.parse(item.response_body) : null;
+            } catch (e) {
+                responseData = item.response_body;
+            }
+
+            // Extract topic preview
+            let topicPreview = '-';
+            if (responseData && responseData.topic) {
+                topicPreview = responseData.topic.substring(0, 30) + (responseData.topic.length > 30 ? '...' : '');
+            }
+
+            // Determine decision/result
+            let decisionHtml = '<span class="badge bg-success">OK</span>';
+            if (responseData && responseData.decision) {
+                const decision = responseData.decision.toLowerCase();
+                if (decision.includes('approve') || decision.includes('賛成')) {
+                    decisionHtml = '<span class="decision-badge decision-approve">APPROVE</span>';
+                } else if (decision.includes('deny') || decision.includes('反対')) {
+                    decisionHtml = '<span class="decision-badge decision-deny">DENY</span>';
+                } else {
+                    decisionHtml = '<span class="decision-badge decision-pending">' + escapeHtml(responseData.decision) + '</span>';
+                }
+            }
+
+            // Main row
+            html += `
+                <tr class="api-row" onclick="toggleDetailRow(${index})">
+                    <td><i class="bi bi-chevron-right expand-icon"></i></td>
+                    <td>${formatTimestamp(item.created_at)}</td>
+                    <td>${escapeHtml(item.endpoint)}</td>
+                    <td><span class="badge bg-primary">${item.method}</span></td>
+                    <td>${escapeHtml(topicPreview)}</td>
+                    <td>${item.tokens_used || 0}</td>
+                    <td>${decisionHtml}</td>
+                </tr>
+            `;
+
+            // Detail row (hidden by default)
+            html += `
+                <tr class="detail-row" id="detailRow${index}">
+                    <td colspan="7" class="detail-cell">
+                        ${buildResponseDetail(item, responseData)}
+                    </td>
+                </tr>
+            `;
+        });
+        tableBody.innerHTML = html;
     } else {
-        tableBody.innerHTML = '<tr><td colspan="5" class="text-center">No API calls recorded</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="7" class="text-center">No API calls recorded</td></tr>';
     }
 
     // Usage History Chart
     if (data.recent_usage && data.recent_usage.length > 0) {
         updateUsageHistoryChart(data.recent_usage);
     }
+}
+
+function buildResponseDetail(item, responseData) {
+    let html = '<div class="response-detail">';
+
+    // Request section
+    html += `
+        <div class="response-section">
+            <div class="response-label"><i class="bi bi-arrow-right-circle"></i> REQUEST</div>
+            <div class="response-content">${escapeHtml(item.request_body || 'No request body')}</div>
+        </div>
+    `;
+
+    // Check if this is a discuss endpoint with MAGI responses
+    if (responseData && (responseData.responses || responseData.transcript)) {
+        // MAGI Responses with tabs
+        html += `<div class="response-section">`;
+        html += `<div class="response-label"><i class="bi bi-chat-dots"></i> MAGI RESPONSES</div>`;
+        html += `<div class="magi-response-tabs" id="magiTabs${item.id || Math.random()}">`;
+
+        const magiNames = ['MELCHIOR-1', 'BALTHASAR-2', 'CASPER-3'];
+        magiNames.forEach((name, i) => {
+            html += `<div class="magi-tab ${i === 0 ? 'active' : ''}" 
+                     onclick="switchMagiTab(this, '${name}', 'magiContent${item.id || ''}')">${name.split('-')[0]}</div>`;
+        });
+        html += `</div>`;
+
+        // Response contents
+        magiNames.forEach((name, i) => {
+            let content = '-';
+            if (responseData.responses && responseData.responses[name]) {
+                content = responseData.responses[name].response || responseData.responses[name].content || '-';
+            }
+            html += `
+                <div class="magi-response-content ${i === 0 ? 'active' : ''}" 
+                     id="magiContent${item.id || ''}${name}" data-magi="${name}">
+                    <div class="response-content">${escapeHtml(content)}</div>
+                </div>
+            `;
+        });
+        html += `</div>`;
+
+        // Debate transcript if exists
+        if (responseData.transcript && responseData.transcript.length > 0) {
+            html += `
+                <div class="response-section">
+                    <div class="response-label"><i class="bi bi-journal-text"></i> DEBATE TRANSCRIPT</div>
+                    <div class="response-content">`;
+            responseData.transcript.forEach(entry => {
+                html += `<div><strong>${escapeHtml(entry.speaker || 'Unknown')}:</strong> ${escapeHtml(entry.message || entry.content || '')}</div>`;
+            });
+            html += `</div></div>`;
+        }
+
+        // Final Decision
+        if (responseData.decision) {
+            html += `
+                <div class="response-section">
+                    <div class="response-label"><i class="bi bi-check-circle"></i> FINAL DECISION</div>
+                    <div class="response-content" style="color: var(--nerv-green); font-weight: bold;">${escapeHtml(responseData.decision)}</div>
+                </div>
+            `;
+        }
+    } else {
+        // Simple response
+        html += `
+            <div class="response-section">
+                <div class="response-label"><i class="bi bi-arrow-left-circle"></i> RESPONSE</div>
+                <div class="response-content">${escapeHtml(JSON.stringify(responseData, null, 2) || 'No response')}</div>
+            </div>
+        `;
+    }
+
+    html += '</div>';
+    return html;
+}
+
+function toggleDetailRow(index) {
+    const row = document.querySelector(`#detailRow${index}`);
+    const mainRow = row.previousElementSibling;
+
+    row.classList.toggle('show');
+    mainRow.classList.toggle('expanded');
+}
+
+function switchMagiTab(tabElement, magiName, containerId) {
+    // Deactivate all tabs and contents in this group
+    const tabsContainer = tabElement.parentElement;
+    tabsContainer.querySelectorAll('.magi-tab').forEach(t => t.classList.remove('active'));
+    tabElement.classList.add('active');
+
+    // Get sibling content divs
+    const contentContainer = tabsContainer.parentElement;
+    contentContainer.querySelectorAll('.magi-response-content').forEach(c => {
+        if (c.dataset.magi === magiName) {
+            c.classList.add('active');
+        } else {
+            c.classList.remove('active');
+        }
+    });
 }
 
 function updateSystemUsageDisplay(data) {
