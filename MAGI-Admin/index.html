@@ -39,252 +39,325 @@
     </header>
 
     <main class="container-fluid main-content">
-        <!-- MAGI Status Row -->
-        <div class="row mb-4">
+        <!-- Tab Navigation -->
+        <div class="row mb-3">
             <div class="col-12">
-                <div class="section-title">
-                    <i class="bi bi-cpu"></i> MAGI STATUS MONITOR
-                </div>
-            </div>
-        </div>
-
-        <div class="row mb-4">
-            <!-- MELCHIOR -->
-            <div class="col-md-4">
-                <div class="magi-panel" id="melchiorPanel">
-                    <div class="panel-header">
-                        <span class="magi-name">MELCHIOR-1</span>
-                        <span class="magi-role">科学者 / SCIENTIST</span>
+                <div class="main-tabs">
+                    <div class="main-tab active" onclick="switchMainTab('status')">
+                        <i class="bi bi-cpu"></i> MAGI STATUS MONITOR
                     </div>
-                    <div class="panel-body">
-                        <div class="thinking-status" id="melchiorThinking">
-                            <div class="status-icon"><i class="bi bi-circle"></i></div>
-                            <div class="status-text">IDLE</div>
-                        </div>
-                        <div class="topic-display" id="melchiorTopic">-</div>
-                        <div class="usage-stats">
-                            <div class="stat">
-                                <span class="stat-label">CPU</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="melchiorCpu" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="melchiorCpuVal">--%</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-label">GPU</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="melchiorGpu" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="melchiorGpuVal">--%</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-label">RAM</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="melchiorRam" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="melchiorRamVal">--%</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- BALTHASAR -->
-            <div class="col-md-4">
-                <div class="magi-panel" id="balthasarPanel">
-                    <div class="panel-header">
-                        <span class="magi-name">BALTHASAR-2</span>
-                        <span class="magi-role">母 / MOTHER</span>
-                    </div>
-                    <div class="panel-body">
-                        <div class="thinking-status" id="balthasarThinking">
-                            <div class="status-icon"><i class="bi bi-circle"></i></div>
-                            <div class="status-text">IDLE</div>
-                        </div>
-                        <div class="topic-display" id="balthasarTopic">-</div>
-                        <div class="usage-stats">
-                            <div class="stat">
-                                <span class="stat-label">CPU</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="balthasarCpu" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="balthasarCpuVal">--%</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-label">GPU</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="balthasarGpu" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="balthasarGpuVal">--%</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-label">RAM</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="balthasarRam" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="balthasarRamVal">--%</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- CASPER -->
-            <div class="col-md-4">
-                <div class="magi-panel" id="casperPanel">
-                    <div class="panel-header">
-                        <span class="magi-name">CASPER-3</span>
-                        <span class="magi-role">女性 / WOMAN</span>
-                    </div>
-                    <div class="panel-body">
-                        <div class="thinking-status" id="casperThinking">
-                            <div class="status-icon"><i class="bi bi-circle"></i></div>
-                            <div class="status-text">IDLE</div>
-                        </div>
-                        <div class="topic-display" id="casperTopic">-</div>
-                        <div class="usage-stats">
-                            <div class="stat">
-                                <span class="stat-label">CPU</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="casperCpu" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="casperCpuVal">--%</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-label">GPU</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="casperGpu" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="casperGpuVal">--%</span>
-                            </div>
-                            <div class="stat">
-                                <span class="stat-label">RAM</span>
-                                <div class="progress-bar-container">
-                                    <div class="progress-bar-fill" id="casperRam" style="width: 0%"></div>
-                                </div>
-                                <span class="stat-value" id="casperRamVal">--%</span>
-                            </div>
-                        </div>
+                    <div class="main-tab" onclick="switchMainTab('tester')">
+                        <i class="bi bi-terminal"></i> API TESTER
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Token Statistics Row -->
-        <div class="row mb-4">
-            <div class="col-md-8">
-                <div class="data-panel">
-                    <div class="panel-header">
-                        <i class="bi bi-graph-up"></i> TOKEN USAGE HISTORY
-                    </div>
-                    <div class="panel-body chart-container">
-                        <canvas id="tokenChart"></canvas>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="data-panel">
-                    <div class="panel-header">
-                        <i class="bi bi-bar-chart"></i> TOTAL TOKENS
-                    </div>
-                    <div class="panel-body text-center">
-                        <div class="big-number" id="totalTokens">0</div>
-                        <div class="label">ACCUMULATED TOKENS</div>
-                        <div class="token-updated" id="tokenUpdatedAt">--</div>
-                    </div>
-                </div>
-                <div class="data-panel mt-3">
-                    <div class="panel-header">
-                        <i class="bi bi-activity"></i> RECENT TOPICS
-                    </div>
-                    <div class="panel-body">
-                        <div class="topic-list" id="recentTopics">
-                            <div class="topic-item">Loading...</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <!-- STATUS TAB CONTENT -->
+        <div id="statusTabContent" class="tab-content-panel">
 
-        <!-- API History Row -->
-        <div class="row mb-4">
-            <div class="col-12">
-                <div class="data-panel">
-                    <div class="panel-header">
-                        <i class="bi bi-list-ul"></i> API CALL HISTORY
-                        <span class="header-hint">(Click row to expand details)</span>
-                    </div>
-                    <div class="panel-body">
-                        <div class="table-responsive api-history-container">
-                            <table class="table nerv-table">
-                                <thead>
-                                    <tr>
-                                        <th style="width:20px"></th>
-                                        <th>TIMESTAMP</th>
-                                        <th>ENDPOINT</th>
-                                        <th>METHOD</th>
-                                        <th>TOPIC</th>
-                                        <th>TOKENS</th>
-                                        <th>DECISION</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="apiHistoryTable">
-                                    <tr>
-                                        <td colspan="7" class="text-center">Loading...</td>
-                                    </tr>
-                                </tbody>
-                            </table>
+            <div class="row mb-4">
+                <!-- MELCHIOR -->
+                <div class="col-md-4">
+                    <div class="magi-panel" id="melchiorPanel">
+                        <div class="panel-header">
+                            <span class="magi-name">MELCHIOR-1</span>
+                            <span class="magi-role">科学者 / SCIENTIST</span>
+                        </div>
+                        <div class="panel-body">
+                            <div class="thinking-status" id="melchiorThinking">
+                                <div class="status-icon"><i class="bi bi-circle"></i></div>
+                                <div class="status-text">IDLE</div>
+                            </div>
+                            <div class="topic-display" id="melchiorTopic">-</div>
+                            <div class="usage-stats">
+                                <div class="stat">
+                                    <span class="stat-label">CPU</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="melchiorCpu" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="melchiorCpuVal">--%</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="stat-label">GPU</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="melchiorGpu" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="melchiorGpuVal">--%</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="stat-label">RAM</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="melchiorRam" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="melchiorRamVal">--%</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
-        </div>
 
-        <!-- System Usage Row -->
-        <div class="row mb-4">
-            <div class="col-md-6">
-                <div class="data-panel">
-                    <div class="panel-header">
-                        <i class="bi bi-pc-display"></i> API SERVER USAGE
+                <!-- BALTHASAR -->
+                <div class="col-md-4">
+                    <div class="magi-panel" id="balthasarPanel">
+                        <div class="panel-header">
+                            <span class="magi-name">BALTHASAR-2</span>
+                            <span class="magi-role">母 / MOTHER</span>
+                        </div>
+                        <div class="panel-body">
+                            <div class="thinking-status" id="balthasarThinking">
+                                <div class="status-icon"><i class="bi bi-circle"></i></div>
+                                <div class="status-text">IDLE</div>
+                            </div>
+                            <div class="topic-display" id="balthasarTopic">-</div>
+                            <div class="usage-stats">
+                                <div class="stat">
+                                    <span class="stat-label">CPU</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="balthasarCpu" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="balthasarCpuVal">--%</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="stat-label">GPU</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="balthasarGpu" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="balthasarGpuVal">--%</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="stat-label">RAM</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="balthasarRam" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="balthasarRamVal">--%</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="panel-body">
-                        <div class="row">
-                            <div class="col-4 text-center">
-                                <div class="usage-circle">
-                                    <canvas id="apiCpuGauge" width="100" height="100"></canvas>
-                                </div>
-                                <div class="usage-label">CPU</div>
-                                <div class="usage-value" id="apiCpuValue">--%</div>
+                </div>
+
+                <!-- CASPER -->
+                <div class="col-md-4">
+                    <div class="magi-panel" id="casperPanel">
+                        <div class="panel-header">
+                            <span class="magi-name">CASPER-3</span>
+                            <span class="magi-role">女性 / WOMAN</span>
+                        </div>
+                        <div class="panel-body">
+                            <div class="thinking-status" id="casperThinking">
+                                <div class="status-icon"><i class="bi bi-circle"></i></div>
+                                <div class="status-text">IDLE</div>
                             </div>
-                            <div class="col-4 text-center">
-                                <div class="usage-circle">
-                                    <canvas id="apiMemGauge" width="100" height="100"></canvas>
+                            <div class="topic-display" id="casperTopic">-</div>
+                            <div class="usage-stats">
+                                <div class="stat">
+                                    <span class="stat-label">CPU</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="casperCpu" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="casperCpuVal">--%</span>
                                 </div>
-                                <div class="usage-label">MEMORY</div>
-                                <div class="usage-value" id="apiMemValue">--%</div>
-                            </div>
-                            <div class="col-4 text-center">
-                                <div class="usage-circle">
-                                    <canvas id="apiGpuGauge" width="100" height="100"></canvas>
+                                <div class="stat">
+                                    <span class="stat-label">GPU</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="casperGpu" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="casperGpuVal">--%</span>
                                 </div>
-                                <div class="usage-label">GPU</div>
-                                <div class="usage-value" id="apiGpuValue">N/A</div>
+                                <div class="stat">
+                                    <span class="stat-label">RAM</span>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" id="casperRam" style="width: 0%"></div>
+                                    </div>
+                                    <span class="stat-value" id="casperRamVal">--%</span>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
-            <div class="col-md-6">
-                <div class="data-panel">
-                    <div class="panel-header">
-                        <i class="bi bi-clock-history"></i> SYSTEM USAGE HISTORY
+
+            <!-- Token Statistics Row -->
+            <div class="row mb-4">
+                <div class="col-md-8">
+                    <div class="data-panel">
+                        <div class="panel-header">
+                            <i class="bi bi-graph-up"></i> TOKEN USAGE HISTORY
+                        </div>
+                        <div class="panel-body chart-container">
+                            <canvas id="tokenChart"></canvas>
+                        </div>
                     </div>
-                    <div class="panel-body chart-container-small">
-                        <canvas id="usageHistoryChart"></canvas>
+                </div>
+                <div class="col-md-4">
+                    <div class="data-panel">
+                        <div class="panel-header">
+                            <i class="bi bi-bar-chart"></i> TOTAL TOKENS
+                        </div>
+                        <div class="panel-body text-center">
+                            <div class="big-number" id="totalTokens">0</div>
+                            <div class="label">ACCUMULATED TOKENS</div>
+                            <div class="token-updated" id="tokenUpdatedAt">--</div>
+                        </div>
+                    </div>
+                    <div class="data-panel mt-3">
+                        <div class="panel-header">
+                            <i class="bi bi-activity"></i> RECENT TOPICS
+                        </div>
+                        <div class="panel-body">
+                            <div class="topic-list" id="recentTopics">
+                                <div class="topic-item">Loading...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- API History Row -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="data-panel">
+                        <div class="panel-header">
+                            <i class="bi bi-list-ul"></i> API CALL HISTORY
+                            <span class="header-hint">(Click row to expand details)</span>
+                        </div>
+                        <div class="panel-body">
+                            <div class="table-responsive api-history-container">
+                                <table class="table nerv-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:20px"></th>
+                                            <th>TIMESTAMP</th>
+                                            <th>ENDPOINT</th>
+                                            <th>METHOD</th>
+                                            <th>TOPIC</th>
+                                            <th>TOKENS</th>
+                                            <th>DECISION</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="apiHistoryTable">
+                                        <tr>
+                                            <td colspan="7" class="text-center">Loading...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- System Usage Row -->
+            <div class="row mb-4">
+                <div class="col-md-6">
+                    <div class="data-panel">
+                        <div class="panel-header">
+                            <i class="bi bi-pc-display"></i> API SERVER USAGE
+                        </div>
+                        <div class="panel-body">
+                            <div class="row">
+                                <div class="col-4 text-center">
+                                    <div class="usage-circle">
+                                        <canvas id="apiCpuGauge" width="100" height="100"></canvas>
+                                    </div>
+                                    <div class="usage-label">CPU</div>
+                                    <div class="usage-value" id="apiCpuValue">--%</div>
+                                </div>
+                                <div class="col-4 text-center">
+                                    <div class="usage-circle">
+                                        <canvas id="apiMemGauge" width="100" height="100"></canvas>
+                                    </div>
+                                    <div class="usage-label">MEMORY</div>
+                                    <div class="usage-value" id="apiMemValue">--%</div>
+                                </div>
+                                <div class="col-4 text-center">
+                                    <div class="usage-circle">
+                                        <canvas id="apiGpuGauge" width="100" height="100"></canvas>
+                                    </div>
+                                    <div class="usage-label">GPU</div>
+                                    <div class="usage-value" id="apiGpuValue">N/A</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="data-panel">
+                        <div class="panel-header">
+                            <i class="bi bi-clock-history"></i> SYSTEM USAGE HISTORY
+                        </div>
+                        <div class="panel-body chart-container-small">
+                            <canvas id="usageHistoryChart"></canvas>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
+        </div><!-- End STATUS TAB CONTENT -->
+
+        <!-- API TESTER TAB CONTENT -->
+        <div id="testerTabContent" class="tab-content-panel" style="display: none;">
+            <div class="row">
+                <div class="col-12">
+                    <div class="data-panel">
+                        <div class="panel-header">
+                            <i class="bi bi-terminal"></i> API TESTER
+                        </div>
+                        <div class="panel-body">
+                            <!-- Mode Selection -->
+                            <div class="tester-mode-selector mb-4">
+                                <div class="mode-option active" data-mode="individual"
+                                    onclick="selectTestMode('individual')">
+                                    <i class="bi bi-person"></i> Individual
+                                </div>
+                                <div class="mode-option" data-mode="broadcast" onclick="selectTestMode('broadcast')">
+                                    <i class="bi bi-broadcast"></i> Broadcast
+                                </div>
+                                <div class="mode-option" data-mode="discuss" onclick="selectTestMode('discuss')">
+                                    <i class="bi bi-chat-dots"></i> Discuss
+                                </div>
+                            </div>
+
+                            <!-- Individual Mode Options -->
+                            <div id="individualOptions" class="mode-options mb-4">
+                                <div class="magi-selector">
+                                    <div class="magi-select-btn active" data-magi="MELCHIOR-1"
+                                        onclick="selectTargetMagi('MELCHIOR-1')">MELCHIOR-1</div>
+                                    <div class="magi-select-btn" data-magi="BALTHASAR-2"
+                                        onclick="selectTargetMagi('BALTHASAR-2')">BALTHASAR-2</div>
+                                    <div class="magi-select-btn" data-magi="CASPER-3"
+                                        onclick="selectTargetMagi('CASPER-3')">CASPER-3</div>
+                                </div>
+                            </div>
+
+                            <!-- Topic Input -->
+                            <div class="mb-4">
+                                <label class="form-label"><i class="bi bi-chat-left-text"></i> TOPIC / PROMPT</label>
+                                <textarea class="form-control nerv-input tester-input" id="testTopic" rows="4"
+                                    placeholder="Enter your topic or prompt here..."></textarea>
+                            </div>
+
+                            <!-- Send Button -->
+                            <div class="text-center mb-4">
+                                <button class="btn nerv-btn-large" onclick="sendTestRequest()" id="sendTestBtn">
+                                    <i class="bi bi-send"></i> SEND REQUEST
+                                </button>
+                            </div>
+
+                            <!-- Response Area -->
+                            <div class="tester-response">
+                                <div class="response-label"><i class="bi bi-arrow-left-circle"></i> RESPONSE</div>
+                                <div class="response-content-area" id="testerResponse">
+                                    <span class="text-muted">Response will appear here...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div><!-- End API TESTER TAB CONTENT -->
+
     </main>
 
     <!-- Footer -->
@@ -305,15 +378,10 @@
         <div class="modal-dialog">
             <div class="modal-content nerv-modal">
                 <div class="modal-header">
-                    <h5 class="modal-title">API Configuration</h5>
+                    <h5 class="modal-title">Dashboard Settings</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label">Brain API URL</label>
-                        <input type="text" class="form-control nerv-input" id="apiUrlInput"
-                            value="http://localhost:3000">
-                    </div>
                     <div class="mb-3">
                         <label class="form-label">Refresh Interval (ms)</label>
                         <input type="number" class="form-control nerv-input" id="refreshInterval" value="5000">
