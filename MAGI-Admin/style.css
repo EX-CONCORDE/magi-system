@@ -127,6 +127,12 @@ body {
     color: var(--nerv-red);
 }
 
+.status-badge.paused {
+    border-color: var(--nerv-yellow);
+    color: var(--nerv-yellow);
+    animation: none;
+}
+
 @keyframes pulse-glow {
 
     0%,
@@ -614,14 +620,40 @@ body {
     background: var(--nerv-bg-panel);
     border: 1px solid var(--nerv-orange);
     color: var(--nerv-text);
+    border-radius: 0;
 }
 
 .nerv-modal .modal-header {
+    background: rgba(255, 107, 0, 0.1);
     border-bottom: 1px solid var(--nerv-border);
+    color: var(--nerv-orange);
+}
+
+.nerv-modal .modal-title {
+    color: var(--nerv-orange);
+    letter-spacing: 2px;
+}
+
+.nerv-modal .modal-body {
+    background: var(--nerv-bg-panel);
 }
 
 .nerv-modal .modal-footer {
+    background: var(--nerv-bg-panel);
     border-top: 1px solid var(--nerv-border);
+}
+
+.modal-backdrop.show {
+    background-color: rgba(0, 0, 0, 0.85);
+}
+
+.btn-close-white {
+    filter: invert(0.6) sepia(1) saturate(5) hue-rotate(360deg);
+}
+
+.form-label {
+    color: var(--nerv-text);
+    letter-spacing: 1px;
 }
 
 .nerv-input {

@@ -15,6 +15,8 @@ let config = {
 let refreshTimer = null;
 let tokenHistory = [];
 let usageHistory = [];
+let expandedRows = new Set(); // Track which rows are expanded
+let isPaused = false; // Pause auto-refresh when viewing details
 
 // Chart instances
 let tokenChart = null;
@@ -456,8 +458,44 @@ function toggleDetailRow(index) {
     const row = document.querySelector(`#detailRow${index}`);
     const mainRow = row.previousElementSibling;
 
+    const isExpanding = !row.classList.contains('show');
+
     row.classList.toggle('show');
     mainRow.classList.toggle('expanded');
+
+    // Track expanded rows and pause/resume auto-refresh
+    if (isExpanding) {
+        expandedRows.add(index);
+        pauseRefresh();
+    } else {
+        expandedRows.delete(index);
+        if (expandedRows.size === 0) {
+            resumeRefresh();
+        }
+    }
+}
+
+function pauseRefresh() {
+    if (!isPaused) {
+        isPaused = true;
+        if (refreshTimer) {
+            clearInterval(refreshTimer);
+            refreshTimer = null;
+        }
+        // Show pause indicator
+        document.getElementById('systemStatus').textContent = 'PAUSED';
+        document.getElementById('systemStatus').classList.add('paused');
+        console.log('[MAGI Admin] Auto-refresh paused');
+    }
+}
+
+function resumeRefresh() {
+    if (isPaused) {
+        isPaused = false;
+        // Resume polling
+        startPolling();
+        console.log('[MAGI Admin] Auto-refresh resumed');
+    }
 }
 
 function switchMagiTab(tabElement, magiName, containerId) {
