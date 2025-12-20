@@ -10,14 +10,9 @@ MAGI Brain APIは、3つのMAGIスーパーコンピュータ（MELCHIOR, BALTHA
 ### ベースURL
 すべてのAPIリクエストは以下のURLに対して行います：
 ```
-http://<MAGI_BRAIN_IP>:3000
+http://192.168.2.83:3000
 ```
 *（デフォルトポートは 3000 です）*
-
-### 認証
-サーバー設定によってはAPIキーが必要です。
-- **HTTPヘッダー**: `x-api-key: <YOUR_API_KEY>`
-- **クエリパラメータ**: `?api_key=<YOUR_API_KEY>`
 
 ---
 
