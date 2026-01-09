@@ -1,146 +1,156 @@
-/* renderer.js — 緊急停止対応版（UIは既存のまま） */
+/**
+ * MAGI System Frontend Renderer
+ * Version: 2.0.0-alpha (MAGI-DEV.md準拠フロントエンド版)
+ * 
+ * 外部MAGI Brain API (192.168.2.83:3000) を呼び出してUIを更新します。
+ * - POST /api/magi/discuss: 合議モード
+ * - POST /api/magi/broadcast: 一斉送信モード
+ * - GET /api/magi/status: 思考ステータス取得
+ */
 (function () {
   'use strict';
 
-  function safeQS(sel){ try{return document.querySelector(sel);}catch(_){return null;} }
-  function byId(id){ try{return document.getElementById(id);}catch(_){return null;} }
+  function safeQS(sel) { try { return document.querySelector(sel); } catch (_) { return null; } }
+  function byId(id) { try { return document.getElementById(id); } catch (_) { return null; } }
 
-  // ====== グローバルUI参照 ======
-  const MAGI_IDS = ['MELCHIOR-1','BALTHAZAR-2','CASPER-3'];
+  // ====== グローバル設定 ======
+  const MAGI_IDS = ['MELCHIOR-1', 'BALTHASAR-2', 'CASPER-3'];
+  let MAGI_API_URL = 'http://192.168.2.83:3000'; // デフォルト、/configから取得
   let isRunning = false;
-  let readyTimer = null;
-  let maintenanceLevel = 0; // 0=通常モード, 1=メンテナンスモード
-  
+  let statusPollingInterval = null;
+  const STATUS_POLLING_INTERVAL_MS = 500; // 思考状態のポーリング間隔
+
   // スクリーンセーバー関連
   let screensaverTimer = null;
   let screensaverActive = false;
   let screensaverAnimationInterval = null;
-  let SCREENSAVER_TIMEOUT = 10 * 60 * 1000; // デフォルト10分（ミリ秒）、サーバーから取得
+  let SCREENSAVER_TIMEOUT = 10 * 60 * 1000;
   const SCREENSAVER_ANIMATION_PATTERNS = ['random', 'sequence', 'hacked', 'hacked-sequential', 'logo'];
   let currentPattern = 0;
+  let maintenanceLevel = 0;
 
-  function boot(){
-    // 起動直後: default-on を点灯（真っ黒対策）
-    document.querySelectorAll('.lamp.default-on').forEach(el=>el.classList.add('is-lit'));
+  function boot() {
+    // 起動直後: default-on を点灯
+    document.querySelectorAll('.lamp.default-on').forEach(el => el.classList.add('is-lit'));
 
     // サーバーから設定を取得
     fetch('/config')
       .then(res => res.json())
       .then(config => {
-        if(config.screensaverTimeout) {
-          SCREENSAVER_TIMEOUT = config.screensaverTimeout * 1000; // 秒をミリ秒に変換
-          console.log(`スクリーンセーバータイムアウト: ${config.screensaverTimeout}秒 (${SCREENSAVER_TIMEOUT}ms)`);
+        if (config.magiApiUrl) {
+          MAGI_API_URL = config.magiApiUrl;
+          console.log(`MAGI API URL: ${MAGI_API_URL}`);
+        }
+        if (config.screensaverTimeout) {
+          SCREENSAVER_TIMEOUT = config.screensaverTimeout * 1000;
+          console.log(`スクリーンセーバータイムアウト: ${config.screensaverTimeout}秒`);
         }
       })
       .catch(err => {
         console.warn('設定の取得に失敗しました。デフォルト値を使用します:', err);
       });
 
-    // MAGI
+    // MAGI要素
     const magi = {
       'MELCHIOR-1': byId('MELCHIOR-1'),
-      'BALTHAZAR-2': byId('BALTHAZAR-2') || byId('BALTHAZER-2') || null,
+      'BALTHASAR-2': byId('BALTHASAR-2') || byId('BALTHAZAR-2'),
       'CASPER-3': byId('CASPER-3'),
     };
 
     // 右パネル
     const panel = {
-      adjusting   : byId('result-adjusting'),
+      adjusting: byId('result-adjusting'),
       deliberating: byId('result-deliberating'),
-      approved    : byId('result-approved'),
-      rejected    : byId('result-rejected'),
+      approved: byId('result-approved'),
+      rejected: byId('result-rejected'),
     };
     const resultGrid = safeQS('.right-panel .result-grid');
-    function ensureResultGridLit(){
-      if(!resultGrid) return;
+
+    function ensureResultGridLit() {
+      if (!resultGrid) return;
       resultGrid.classList.add('is-lit');
-      resultGrid.style.opacity='1';
-      resultGrid.style.visibility='visible';
+      resultGrid.style.opacity = '1';
+      resultGrid.style.visibility = 'visible';
     }
     ensureResultGridLit();
 
     // 見出し
-    const headerLeft  = byId('header-left');
+    const headerLeft = byId('header-left');
     const headerRight = byId('header-right');
-    const infoFile    = byId('info-file');
-    const setHeadersDefault = () => { 
-      if(headerLeft) headerLeft.textContent='提訴'; 
-      if(headerRight) headerRight.textContent='決議'; 
-      if(infoFile) infoFile.textContent='MAGI_SYS';
+    const infoFile = byId('info-file');
+
+    const setHeadersDefault = () => {
+      if (headerLeft) headerLeft.textContent = '提訴';
+      if (headerRight) headerRight.textContent = '決議';
+      if (infoFile) infoFile.textContent = 'MAGI_SYS';
     };
-    const setHeadersBoth = t => { 
-      if(headerLeft) headerLeft.textContent=t; 
-      if(headerRight) headerRight.textContent=t; 
+    const setHeadersBoth = t => {
+      if (headerLeft) headerLeft.textContent = t;
+      if (headerRight) headerRight.textContent = t;
     };
     const setMaintenanceHeaders = () => {
-      if(headerLeft) headerLeft.textContent='定期診断'; 
-      if(headerRight) headerRight.textContent='定期診断';
-      if(infoFile) infoFile.textContent='AKAGI_CHK';
+      if (headerLeft) headerLeft.textContent = '定期診断';
+      if (headerRight) headerRight.textContent = '定期診断';
+      if (infoFile) infoFile.textContent = 'AKAGI_CHK';
     };
     const setScreensaverHeaders = () => {
-      if(headerLeft) headerLeft.textContent='待機中';
-      if(headerRight) headerRight.textContent='待機中';
+      if (headerLeft) headerLeft.textContent = '待機中';
+      if (headerRight) headerRight.textContent = '待機中';
     };
 
     // ログ
     const logBox = safeQS('.log-box');
-    function log(s){ 
-      if(!logBox) return; 
-      const p=document.createElement('p'); 
-      const text = String(s);
-      p.textContent = text; 
-      
-      // maintenanceLevel=1の時のみDEBUG/ERRORメッセージを赤文字で表示
-      if(maintenanceLevel === 1 && (text.includes('検証') || text.includes('異常'))) {
-        p.style.color = '#ff4444';
-        p.style.fontWeight = 'bold';
-        if(text.includes('異常')) {
-          p.style.color = '#ff0000';
-          p.style.textShadow = '0 0 2px #ff0000';
-        }
-      }
-      
-      logBox.appendChild(p); 
-      logBox.scrollTop=logBox.scrollHeight; 
+    function log(s) {
+      if (!logBox) return;
+      const p = document.createElement('p');
+      p.textContent = String(s);
+      logBox.appendChild(p);
+      logBox.scrollTop = logBox.scrollHeight;
     }
 
     // 表示制御
-    function setElActive(el,on){ if(!el) return; el.classList.toggle('lamp--on', !!on); }
-    function setPanelState(state){
+    function setElActive(el, on) { if (!el) return; el.classList.toggle('lamp--on', !!on); }
+    function setPanelState(state) {
       ensureResultGridLit();
-      const keys=['adjusting','deliberating','approved','rejected'];
-      keys.forEach(k=>setElActive(panel[k],false));
-      if(state==='adjusting') setElActive(panel.adjusting,true);
-      else if(state==='deliberating') setElActive(panel.deliberating,true);
-      else if(state==='approved') setElActive(panel.approved,true);
-      else if(state==='rejected') setElActive(panel.rejected,true);
-      else if(state==='all') keys.forEach(k=>setElActive(panel[k],true));
+      const keys = ['adjusting', 'deliberating', 'approved', 'rejected'];
+      keys.forEach(k => setElActive(panel[k], false));
+      if (state === 'adjusting') setElActive(panel.adjusting, true);
+      else if (state === 'deliberating') setElActive(panel.deliberating, true);
+      else if (state === 'approved') setElActive(panel.approved, true);
+      else if (state === 'rejected') setElActive(panel.rejected, true);
+      else if (state === 'all') keys.forEach(k => setElActive(panel[k], true));
     }
 
-    function clearTalking(){ MAGI_IDS.forEach(id=>{ const el = byId(id); el && el.classList.remove('talking'); }); }
-    function setTalking(ids){
+    function clearTalking() { MAGI_IDS.forEach(id => { const el = byId(id); el && el.classList.remove('talking'); }); }
+
+    /**
+     * 思考中のMAGIを点滅させる
+     * @param {string[]} thinking - 思考中のMAGI名の配列
+     */
+    function setTalking(thinking) {
       const want = Object.create(null);
-      (ids||[]).forEach(x => want[String(x).toUpperCase()] = true);
-      MAGI_IDS.forEach(id=>{
-        const el=byId(id); if(!el) return;
-        const base=id.split('-')[0];
+      (thinking || []).forEach(x => want[String(x).toUpperCase()] = true);
+      MAGI_IDS.forEach(id => {
+        const el = byId(id); if (!el) return;
+        const base = id.split('-')[0];
         const on = Object.keys(want).some(k => k.includes(base) || k.includes(id));
         el.classList.toggle('talking', on);
       });
     }
-    function clearMagiVotes(){ MAGI_IDS.forEach(id=>byId(id)?.classList.remove('rejected')); }
-    function markMagiVote(name,vote){
-      let id=null, up=String(name||'').toUpperCase();
-      if(up.includes('MELCHIOR')) id='MELCHIOR-1';
-      else if(up.includes('BALTHAZAR')||up.includes('BALTHAZER')) id='BALTHAZAR-2';
-      else if(up.includes('CASPER')) id='CASPER-3';
-      if(id) {
+
+    function clearMagiVotes() { MAGI_IDS.forEach(id => byId(id)?.classList.remove('rejected')); }
+
+    function markMagiVote(name, vote) {
+      let id = null, up = String(name || '').toUpperCase();
+      if (up.includes('MELCHIOR')) id = 'MELCHIOR-1';
+      else if (up.includes('BALTHASA') || up.includes('BALTHAZA')) id = 'BALTHASAR-2';
+      else if (up.includes('CASPER')) id = 'CASPER-3';
+      if (id) {
         const element = byId(id);
-        if(element) {
-          // 可決の場合は否決クラスを削除、否決の場合は否決クラスを追加
-          if(vote==='可決') {
+        if (element) {
+          if (vote === '可決' || vote === 'Approve') {
             element.classList.remove('rejected');
-          } else if(vote==='否決') {
+          } else if (vote === '否決' || vote === 'Deny') {
             element.classList.add('rejected');
           }
         }
@@ -149,393 +159,372 @@
 
     // 入力/開始ボタン
     const agendaInput = byId('agenda-input');
-    const startBtn    = byId('start-button');
+    const startBtn = byId('start-button');
 
-    function setButton(mode){
-      if(!startBtn) return;
-      if(mode==='stop'){ // 緊急停止モード
+    function setButton(mode) {
+      if (!startBtn) return;
+      if (mode === 'stop') {
         startBtn.textContent = '緊急停止';
         startBtn.classList.add('btn-danger');
         startBtn.disabled = false;
-      } else { // ready
+      } else {
         startBtn.textContent = '承認プロセス開始';
         startBtn.classList.remove('btn-danger');
         startBtn.disabled = false;
       }
     }
 
-    function readyState(){
+    function readyState() {
       isRunning = false;
-      clearTimeout(readyTimer); readyTimer=null;
+      stopStatusPolling();
       clearMagiVotes();
       clearTalking();
-      
-      // maintenanceLevelに応じて表示制御
-      switch(maintenanceLevel) {
-        case 0: // 通常モード
-          setHeadersDefault();
-          setPanelState('off');
-          break;
-        case 1: // メンテナンスモード
-          setMaintenanceHeaders();
-          setPanelState('adjusting');
-          break;
-        default:
-          setHeadersDefault();
-          setPanelState('off');
-      }
+      setHeadersDefault();
+      setPanelState('off');
       setButton('start');
     }
 
-    function setMaintenanceLevel(level) {
-      maintenanceLevel = level;
-      
-      // サーバーにメンテナンスモード状態を通知
-      fetch('/maintenance', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({mode: level === 1 ? 'on' : 'off'})
-      }).catch(e => console.error('Failed to sync maintenance mode:', e));
-      
-      switch(level) {
-        case 0: // 通常モード
-          setHeadersDefault();
-          setPanelState('off');
-          log('保守レベル: 0 (通常動作) - 検証表示無効');
-          // 既存の検証ログを非表示にする
-          const debugLogs = logBox.querySelectorAll('p');
-          debugLogs.forEach(p => {
-            const text = p.textContent;
-            if(text.includes('検証')) {
-              p.style.display = 'none';
-            }
-          });
-          break;
-        case 1: // メンテナンスモード
-          setMaintenanceHeaders();
-          setPanelState('adjusting');
-          log('保守レベル: 1 (保守動作) - 検証表示有効');
-          log('💡 通常モードに戻すには /maintenance_off を実行してください');
-          break;
-        default:
-          log(`不明保守レベル: ${level} - 通常動作へ復帰`);
-          setHeadersDefault();
-          setPanelState('off');
-      }
-      
-      // 入力フィールドをクリアして状態を確定
-      if(agendaInput) {
-        agendaInput.value = '';
-      }
-    }
-
-    function resetForNewRun(){
+    function resetForNewRun() {
       clearMagiVotes();
       clearTalking();
-      
-      // maintenanceLevelに応じて表示制御
-      switch(maintenanceLevel) {
-        case 0: // 通常モード
-          setHeadersDefault();
-          setPanelState('deliberating');
-          break;
-        case 1: // メンテナンスモード
-          setMaintenanceHeaders();
-          setPanelState('adjusting'); // メンテナンス時は調整中を維持
-          break;
-        default:
-          setHeadersDefault();
-          setPanelState('deliberating');
+      setHeadersDefault();
+      setPanelState('deliberating');
+    }
+
+    // ====== MAGI API 連携 ======
+
+    /**
+     * GET /api/magi/status をポーリングして思考状態を取得
+     */
+    async function pollMagiStatus() {
+      try {
+        const response = await fetch(`${MAGI_API_URL}/api/magi/status`);
+        if (!response.ok) {
+          console.warn('Status API error:', response.status);
+          return;
+        }
+
+        const data = await response.json();
+        console.log('Status:', data);
+
+        // 思考中のMAGIを点滅させる
+        if (data.magi) {
+          const thinkingMagis = [];
+          for (const [name, info] of Object.entries(data.magi)) {
+            if (info.thinking) {
+              thinkingMagis.push(name);
+            }
+          }
+          setTalking(thinkingMagis);
+
+          // any_thinking が false になったら結果を取得
+          if (!data.any_thinking && isRunning) {
+            // 全員思考終了 - 最終結果を待つ
+            log('思考完了。結果を反映中...');
+          }
+        }
+
+      } catch (err) {
+        console.error('Status polling error:', err);
       }
     }
 
-    function startDeliberation(){
-      const agenda = (agendaInput?.value||'').trim();
-      if(!agenda) return;
+    function startStatusPolling() {
+      if (statusPollingInterval) return;
+      statusPollingInterval = setInterval(pollMagiStatus, STATUS_POLLING_INTERVAL_MS);
+      pollMagiStatus(); // 即座に1回実行
+    }
 
-      if(agenda === '/maintenance_on'){
-        setMaintenanceLevel(1); // レベル1 = メンテナンスモード
-        setButton('start'); 
+    function stopStatusPolling() {
+      if (statusPollingInterval) {
+        clearInterval(statusPollingInterval);
+        statusPollingInterval = null;
+      }
+    }
+
+    /**
+     * POST /api/magi/discuss で合議を開始
+     */
+    async function startDiscussion(topic) {
+      log(`議題送信: ${topic}`);
+
+      try {
+        const response = await fetch(`${MAGI_API_URL}/api/magi/discuss`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic })
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`API Error: ${response.status} - ${errorText}`);
+        }
+
+        const result = await response.json();
+        console.log('Discussion result:', result);
+
+        // 結果を処理
+        processDiscussionResult(result);
+
+      } catch (err) {
+        console.error('Discussion API error:', err);
+        log(`エラー: ${err.message}`);
+        readyState();
+      }
+    }
+
+    /**
+     * POST /api/magi/broadcast で一斉送信
+     */
+    async function startBroadcast(topic) {
+      log(`一斉送信: ${topic}`);
+
+      try {
+        const response = await fetch(`${MAGI_API_URL}/api/magi/broadcast`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic })
+        });
+
+        if (!response.ok) {
+          throw new Error(`API Error: ${response.status}`);
+        }
+
+        const result = await response.json();
+        console.log('Broadcast result:', result);
+
+        // 各MAGIの回答を表示
+        for (const [name, data] of Object.entries(result)) {
+          if (name !== 'tokens_used' && data.response) {
+            log(`${name}: ${data.response}`);
+          }
+        }
+
+        readyState();
+
+      } catch (err) {
+        console.error('Broadcast API error:', err);
+        log(`エラー: ${err.message}`);
+        readyState();
+      }
+    }
+
+    /**
+     * 合議結果を処理
+     */
+    function processDiscussionResult(result) {
+      stopStatusPolling();
+      clearTalking();
+
+      // トランスクリプトを表示
+      if (result.transcript && Array.isArray(result.transcript)) {
+        result.transcript.forEach(entry => {
+          log(`${entry.name}: ${entry.content}`);
+        });
+      } else if (result.formatted_transcript) {
+        log(result.formatted_transcript);
+      }
+
+      // 投票結果を表示
+      if (result.vote_breakdown) {
+        log('=== 投票結果 ===');
+        for (const [name, vote] of Object.entries(result.vote_breakdown)) {
+          log(`${name}: ${vote}`);
+          markMagiVote(name, vote);
+        }
+      }
+
+      // 最終決定
+      const finalDecision = result.final_decision || '';
+      log(`最終決定: ${finalDecision}`);
+
+      // UIに反映
+      if (finalDecision.includes('Approve') || finalDecision.includes('可決')) {
+        setPanelState('approved');
+      } else if (finalDecision.includes('Deny') || finalDecision.includes('否決')) {
+        setPanelState('rejected');
+      } else {
+        setPanelState('off');
+      }
+
+      isRunning = false;
+      setButton('start');
+      resetScreensaverTimer();
+    }
+
+    /**
+     * 審議を開始
+     */
+    function startDeliberation() {
+      const agenda = (agendaInput?.value || '').trim();
+      if (!agenda) return;
+
+      // 特殊コマンド
+      if (agenda === '/maintenance_on') {
+        maintenanceLevel = 1;
+        setMaintenanceHeaders();
+        setPanelState('adjusting');
+        log('保守モード: ON');
         return;
       }
-      if(agenda === '/maintenance_off'){
-        setMaintenanceLevel(0); // レベル0 = 通常モード
-        setButton('start'); 
+      if (agenda === '/maintenance_off') {
+        maintenanceLevel = 0;
+        setHeadersDefault();
+        setPanelState('off');
+        log('保守モード: OFF');
         return;
       }
-      if(agenda === '/debug'){
-        resetForNewRun(); setPanelState('all'); setHeadersBoth('開発中'); setButton('start'); log('DEBUG: 全ランプ点灯'); return;
+      if (agenda === '/debug') {
+        setPanelState('all');
+        setHeadersBoth('開発中');
+        log('DEBUG: 全ランプ点灯');
+        return;
+      }
+      if (agenda.startsWith('/broadcast ')) {
+        // /broadcast [topic] で一斉送信モード
+        const topic = agenda.replace('/broadcast ', '').trim();
+        if (topic) {
+          isRunning = true;
+          deactivateScreensaver();
+          resetScreensaverTimer();
+          setButton('stop');
+          resetForNewRun();
+          startBroadcast(topic);
+        }
+        return;
       }
 
-      // 通常開始
+      // 通常の合議モード
       isRunning = true;
-      deactivateScreensaver(); // スクリーンセーバーを無効化
-      resetScreensaverTimer(); // タイマーをリセット
-      setButton('stop');       // ボタン→緊急停止
-      resetForNewRun();        // maintenanceLevelに応じた表示
-      fetch('/deliberate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agenda})})
-        .catch(e=>{ console.error(e); log('送信エラー: '+e.message); });
+      deactivateScreensaver();
+      resetScreensaverTimer();
+      setButton('stop');
+      resetForNewRun();
+      startStatusPolling();
+      startDiscussion(agenda);
     }
 
-    async function emergencyStop(){
-      if(!isRunning) return;   // 二重押下防止
+    function emergencyStop() {
+      if (!isRunning) return;
+      log('*** 緊急停止 ***');
+      stopStatusPolling();
       isRunning = false;
       setHeadersBoth('緊急停止');
       clearTalking();
       setPanelState('off');
-      try { await fetch('/abort',{method:'POST'}); } catch(_) {}
-      // 3秒後にREADYへ復帰
-      startBtn.disabled = true;
-      readyTimer = setTimeout(()=>{ 
-        startBtn.disabled=false; 
-        readyState(); 
-        resetScreensaverTimer(); // 緊急停止後もスクリーンセーバータイマーを再開
+
+      setTimeout(() => {
+        readyState();
+        resetScreensaverTimer();
       }, 3000);
     }
 
-    // ボタンの振る舞い：実行中→緊急停止、未実行→開始
-    startBtn?.addEventListener('click', ()=>{ isRunning ? emergencyStop() : startDeliberation(); });
+    // ボタンイベント
+    startBtn?.addEventListener('click', () => { isRunning ? emergencyStop() : startDeliberation(); });
 
-    // 入力ショートカット（Ctrl/Cmd+Enter）
-    agendaInput?.addEventListener('keydown', e=>{
-      if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){
-        if(isRunning) emergencyStop(); else startDeliberation();
+    // Ctrl/Cmd+Enter ショートカット
+    agendaInput?.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        if (isRunning) emergencyStop(); else startDeliberation();
         e.preventDefault();
       }
     });
 
-    // 入力中の /maintenance_on /maintenance_off /debug 表示切替（プレビューのみ）
-    agendaInput?.addEventListener('input',()=>{
-      const v=(agendaInput.value||'').trim();
-      
-      // 入力中のプレビュー表示のみ（実際のモード変更はしない）
-      if(v==='/maintenance_on'){ 
-        // メンテナンスモードのプレビュー表示
-        setMaintenanceHeaders(); 
-        setPanelState('adjusting'); 
-      }
-      else if(v==='/maintenance_off'){ 
-        // 通常モードのプレビュー表示
-        setHeadersDefault(); 
-        setPanelState('off'); 
-      }
-      else if(v==='/debug'){  
-        // デバッグモードのプレビュー表示
-        setPanelState('all');       
-        setHeadersBoth('開発中'); 
-      }
-      else { 
-        // 何も入力されていない時は現在のモードに応じた表示に戻す
-        if(maintenanceLevel === 1) {
-          setMaintenanceHeaders();
-          setPanelState('adjusting');
-        } else {
-          setHeadersDefault(); 
-          setPanelState('off');
-        }
-      }
-    });
-
-    // WebSocket
-    const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
-    ws.addEventListener('message', ev=>{
-      let msg; try{ msg=JSON.parse(ev.data);}catch(_){return;}
-      const {type,payload}=msg;
-      if(type==='clear'){ resetForNewRun(); }
-      else if(type==='log'){ if(payload!=null) log(String(payload)); }
-      else if(type==='status'){
-        const thinking = Array.isArray(payload?.thinking)? payload.thinking : [];
-        setTalking(thinking);
-        if(thinking.length>0) setPanelState('deliberating');
-      }
-      else if(type==='discussion'){
-        if(payload?.name) setTalking([payload.name]);
-        if(payload?.text) log(payload.name+': '+payload.text);
-      }
-      else if(type==='vote'){
-        if(payload?.name && payload?.vote) markMagiVote(payload.name, payload.vote);
-      }
-      else if(type==='final_decision'){
-        clearTalking();
-        
-        // メンテナンスモード時は最終決定後も調整中を維持
-        if(maintenanceLevel === 1) {
-          setMaintenanceHeaders();
-          setPanelState('adjusting');
-        } else {
-          // 通常モード時は結果に応じて表示
-          if(payload==='可決') setPanelState('approved');
-          else if(payload==='否決') setPanelState('rejected');
-          else setPanelState('off');
-        }
-        
-        // 決着後はボタンをREADYへ
-        isRunning = false;
-        setButton('start');
-        resetScreensaverTimer(); // 実行終了後、スクリーンセーバータイマーを再開
-      }
-    });
-
-    // 初期状態
-    setHeadersDefault();
-    setPanelState('off');
-    setButton('start');
-    
-    // 起動時のモード状態を表示
-    log('MAGIシステム初期化完了');
-    log(`📊 メンテナンスモード: ${maintenanceLevel === 1 ? 'ON' : 'OFF'}`);
-
     // ===== スクリーンセーバー機能 =====
     const screensaverEl = byId('screensaver');
-    
+
     function resetScreensaverTimer() {
-      if(screensaverTimer) clearTimeout(screensaverTimer);
-      if(screensaverActive) {
-        deactivateScreensaver();
-      }
-      console.log(`⏰ スクリーンセーバータイマー開始: ${SCREENSAVER_TIMEOUT}ms (${SCREENSAVER_TIMEOUT/1000}秒)`);
+      if (screensaverTimer) clearTimeout(screensaverTimer);
+      if (screensaverActive) deactivateScreensaver();
       screensaverTimer = setTimeout(activateScreensaver, SCREENSAVER_TIMEOUT);
     }
-    
+
     function activateScreensaver() {
-      if(isRunning) {
-        console.log('⚠️ 実行中のためスクリーンセーバーをスキップ');
-        return; // 実行中はスクリーンセーバーを起動しない
-      }
-      
-      console.log('🎨 スクリーンセーバー起動');
+      if (isRunning) return;
       screensaverActive = true;
       setScreensaverHeaders();
       log('スクリーンセーバー起動');
-      
-      // 最初のパターンをランダムに選択
       currentPattern = Math.floor(Math.random() * SCREENSAVER_ANIMATION_PATTERNS.length);
       cycleScreensaverPattern();
-      
-      // ロゴパターン以外は10秒ごとに切り替え、ロゴは30秒
       scheduleNextPattern();
     }
-    
+
     function scheduleNextPattern() {
-      const currentPatternName = SCREENSAVER_ANIMATION_PATTERNS[currentPattern % SCREENSAVER_ANIMATION_PATTERNS.length];
-      const delay = currentPatternName === 'logo' ? 30000 : 10000; // ロゴは30秒、それ以外は10秒
-      
-      if(screensaverAnimationInterval) {
-        clearTimeout(screensaverAnimationInterval);
-      }
-      
+      const patternName = SCREENSAVER_ANIMATION_PATTERNS[currentPattern % SCREENSAVER_ANIMATION_PATTERNS.length];
+      const delay = patternName === 'logo' ? 30000 : 10000;
+      if (screensaverAnimationInterval) clearTimeout(screensaverAnimationInterval);
       screensaverAnimationInterval = setTimeout(() => {
-        if(screensaverActive) {
-          // 次のパターンをランダムに選択
+        if (screensaverActive) {
           currentPattern = Math.floor(Math.random() * SCREENSAVER_ANIMATION_PATTERNS.length);
           cycleScreensaverPattern();
           scheduleNextPattern();
         }
       }, delay);
     }
-    
+
     function cycleScreensaverPattern() {
       const pattern = SCREENSAVER_ANIMATION_PATTERNS[currentPattern % SCREENSAVER_ANIMATION_PATTERNS.length];
-      console.log(`🔄 スクリーンセーバーパターン切替: ${pattern}`);
-      
-      // 前のパターンをクリア
+
       MAGI_IDS.forEach(id => {
         const el = byId(id);
-        if(el) {
-          el.classList.remove('screensaver-mode', 
-                             'screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3',
-                             'screensaver-hacked', 'screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3');
+        if (el) {
+          el.classList.remove('screensaver-mode',
+            'screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3',
+            'screensaver-hacked', 'screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3');
         }
       });
-      
-      if(screensaverEl) {
-        screensaverEl.classList.remove('active');
-      }
-      
-      // 新しいパターンを適用
-      if(pattern === 'random') {
-        // ランダムに色が変わる（赤と青）
-        console.log('  → MAGI赤青切替');
-        MAGI_IDS.forEach(id => {
-          const el = byId(id);
-          if(el) el.classList.add('screensaver-mode');
-        });
-      } else if(pattern === 'sequence') {
-        // 順番に色が変わる（赤と青）
-        console.log('  → MAGI順次色変化');
-        const sequences = ['screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3'];
-        MAGI_IDS.forEach((id, index) => {
-          const el = byId(id);
-          if(el) el.classList.add(sequences[index % sequences.length]);
-        });
-      } else if(pattern === 'hacked') {
-        // 乗っ取りからの回復シーン風（全MAGI同時）
-        console.log('  → MAGI回復アニメーション（同時）');
-        MAGI_IDS.forEach(id => {
-          const el = byId(id);
-          if(el) el.classList.add('screensaver-hacked');
-        });
-      } else if(pattern === 'hacked-sequential') {
-        // 乗っ取りからの回復シーン風（順次回復）
-        console.log('  → MAGI回復アニメーション（順次回復）');
-        const hackedClasses = ['screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3'];
-        MAGI_IDS.forEach((id, index) => {
-          const el = byId(id);
-          if(el) el.classList.add(hackedClasses[index % hackedClasses.length]);
-        });
-      } else if(pattern === 'logo') {
-        // ロゴを3D回転表示（MAGI非表示、30秒間）
-        console.log('  → ロゴ3D回転表示（30秒）');
-        if(screensaverEl) {
-          screensaverEl.classList.add('active');
-        }
+
+      if (screensaverEl) screensaverEl.classList.remove('active');
+
+      if (pattern === 'random') {
+        MAGI_IDS.forEach(id => byId(id)?.classList.add('screensaver-mode'));
+      } else if (pattern === 'sequence') {
+        const seq = ['screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3'];
+        MAGI_IDS.forEach((id, i) => byId(id)?.classList.add(seq[i]));
+      } else if (pattern === 'hacked') {
+        MAGI_IDS.forEach(id => byId(id)?.classList.add('screensaver-hacked'));
+      } else if (pattern === 'hacked-sequential') {
+        const hacked = ['screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3'];
+        MAGI_IDS.forEach((id, i) => byId(id)?.classList.add(hacked[i]));
+      } else if (pattern === 'logo') {
+        if (screensaverEl) screensaverEl.classList.add('active');
       }
     }
-    
+
     function deactivateScreensaver() {
-      if(!screensaverActive) return;
-      
-      console.log('⏹️ スクリーンセーバー解除');
+      if (!screensaverActive) return;
       screensaverActive = false;
-      
-      if(screensaverAnimationInterval) {
+      if (screensaverAnimationInterval) {
         clearTimeout(screensaverAnimationInterval);
         screensaverAnimationInterval = null;
       }
-      
-      // アニメーションをクリア
       MAGI_IDS.forEach(id => {
         const el = byId(id);
-        if(el) {
-          el.classList.remove('screensaver-mode', 
-                             'screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3',
-                             'screensaver-hacked', 'screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3');
+        if (el) {
+          el.classList.remove('screensaver-mode',
+            'screensaver-sequence-1', 'screensaver-sequence-2', 'screensaver-sequence-3',
+            'screensaver-hacked', 'screensaver-hacked-1', 'screensaver-hacked-2', 'screensaver-hacked-3');
         }
       });
-      
-      if(screensaverEl) {
-        screensaverEl.classList.remove('active');
-      }
-      
-      // 通常の表示に戻す
-      if(maintenanceLevel === 1) {
-        setMaintenanceHeaders();
-      } else {
-        setHeadersDefault();
-      }
+      if (screensaverEl) screensaverEl.classList.remove('active');
+      if (maintenanceLevel === 1) setMaintenanceHeaders();
+      else setHeadersDefault();
     }
-    
+
     // ユーザー操作を検知してタイマーをリセット
-    const userActivityEvents = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll'];
-    userActivityEvents.forEach(eventType => {
-      document.addEventListener(eventType, resetScreensaverTimer, { passive: true });
+    ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll'].forEach(ev => {
+      document.addEventListener(ev, resetScreensaverTimer, { passive: true });
     });
-    
-    // 初回タイマー起動
-    console.log('🚀 スクリーンセーバー初期化');
+
+    // 初期状態
+    setHeadersDefault();
+    setPanelState('off');
+    setButton('start');
+    log('MAGIシステム初期化完了');
+    log(`MAGI API: ${MAGI_API_URL}`);
     resetScreensaverTimer();
   }
 
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();

@@ -1,5 +1,7 @@
 # MAGI-SYSTEM
 
+**Version: 2.0.0-alpha (MAGI-DEV.md準拠フロントエンド版)**
+
 **NERV 最高意思決定機関**
 
 ---
@@ -8,63 +10,89 @@
 
 ### 概要
 
-本システムは、特務機関NERVの中枢を成す三体のスーパーコンピュータ「MAGI」を模した、人格ベースの合議形成AIシステムである。それぞれが独立した人格を持つ三つのAIが、提出された議題に対して討論、分析、そして最終的な結論を導き出す。
+本システムは、特務機関NERVの中枢を成す三体のスーパーコンピュータ「MAGI」を模した、人格ベースの合議形成AIシステムのフロントエンドである。
+
+**v2.0.0-alpha以降**では、バックエンドのMAGI Brain API（MAGI-DEV.md準拠）と連携し、GUIのみを提供する構成に変更された。
 
 - **MELCHIOR-1**: 科学者としての人格。論理とデータに基づき、純粋に科学的な視点から結論を追求する。
-- **BALTHAZAR-2**: 母親としての人格。倫理と母性に基づき、人道的な保護を最優先とする。
+- **BALTHASAR-2**: 母親としての人格。倫理と母性に基づき、人道的な保護を最優先とする。
 - **CASPER-3**: 女として、また現実主義者としての人格。感情と生存戦略に基づき、最も現実的な選択肢を提示する。
 
-これら三つの異なる視点からの合議により、単一のAIでは到達し得ない、多角的かつ深遠な結論を導出することを目的とする。
+### アーキテクチャ
+
+```
+┌─────────────────────┐     REST API      ┌─────────────────────┐
+│   MAGI Frontend     │ ←───────────────→ │   MAGI Brain API    │
+│   (このシステム)     │                   │   (192.168.2.83:3000) │
+│   - Electron GUI    │                   │   - LLM処理          │
+│   - 静的ファイル     │                   │   - 合議ロジック     │
+└─────────────────────┘                   └─────────────────────┘
+          ↓
+  ポーリング: GET /api/magi/status
+  合議要求: POST /api/magi/discuss
+  一斉送信: POST /api/magi/broadcast
+```
 
 ### 特徴
 
-- **三位一体の合議制**: 三つの独立したAI人格が、単一の議題に対して同時に思考し、討論を行う。
-- **多角的討論プロセス**: 各人格が互いの意見に疑問を呈し、反論し、対話を重ねることで、問題の核心に迫る。
-- **最終投票シーケンス**: 討論が平行線を辿る場合、システムは強制的に最終投票シーケンスへ移行し、多数決による結論を導き出す。
-- **保守モード (`AKAGI_CHK`)**: システムの内部動作を監視・検証するための診断モード。全ての内部プロセスがログとして表示される。
+- **MAGI-DEV.md準拠**: MAGI Brain APIの仕様に完全準拠
+- **REST APIベース**: WebSocketを廃止し、ポーリング方式でリアルタイム更新
+- **シンプルなフロントエンド**: LLM処理を外部APIに委譲し、UIに特化
 
 ### 運用手順
 
-1.  **依存関係導入**:
-    ```sh
-    npm install
-    ```
-2.  **環境変数設定**:
-    `.env.template` を参考に `.env` ファイルを作成し、AIモデルへの接続情報（ホスト、ポート）を記述する。必要に応じて `AI_URL` で共通エンドポイントを直接指定できるほか、`MELCHIOR_AI_URL` / `BALTHAZAR_AI_URL` / `CASPER_AI_URL` により各MAGIごとに異なるLM Studioエンドポイントを割り当てることも可能です（未指定の場合は共通設定が使用されます）。
-3.  **システム起動**:
-    ```sh
-    node server.js
-    ```
-    これにより、サーバーが起動し、Electron製のGUIが表示される。
-4.  **議題提出**:
-    インターフェースに議題を入力し、「審議開始」ボタンを押下する。
-5.  **特殊コマンド**:
-    - `/maintenance_on`: システムを保守モードへ移行させる。内部検証ログが全て表示される。
-    - `/maintenance_off`: 保守モードを終了し、通常運用モードへ復帰する。
+1. **依存関係導入**:
+   ```sh
+   npm install
+   ```
+
+2. **環境変数設定**:
+   `.env.example` を参考に `.env` ファイルを作成:
+   ```sh
+   cp .env.example .env
+   ```
+   
+   主要な設定:
+   - `MAGI_API_URL`: MAGI Brain APIのURL（デフォルト: `http://192.168.2.83:3000`）
+   - `PORT`: ローカルサーバーポート（デフォルト: `8080`）
+   - `SCREENSAVER_TIMEOUT`: スクリーンセーバー起動までの秒数
+
+3. **システム起動**:
+   ```sh
+   node server.js
+   ```
+   これにより、静的ファイルサーバーが起動し、Electron製のGUIが表示される。
+
+4. **議題提出**:
+   インターフェースに議題を入力し、「承認プロセス開始」ボタンを押下する。
+
+5. **特殊コマンド**:
+   - `/maintenance_on`: システムを保守モードへ移行させる
+   - `/maintenance_off`: 保守モードを終了し、通常運用モードへ復帰する
+   - `/broadcast [議題]`: 一斉送信モードで議題を送信
+
+### API連携
+
+本システムは以下のMAGI Brain APIエンドポイントを使用します（詳細は`MAGI-DEV.md`を参照）:
+
+| エンドポイント | メソッド | 説明 |
+|---|---|---|
+| `/api/magi/discuss` | POST | 合議モード - 3体のMAGIによる討論を開始 |
+| `/api/magi/broadcast` | POST | 一斉送信モード - 3体のMAGIに同時に問い合わせ |
+| `/api/magi/status` | GET | 思考ステータス - 各MAGIの思考状態を取得 |
 
 ### 技術構成
 
-- **主構成 (Backend)**: Node.js, Express
-    - #### **極秘事項**
-      `server.js` が本システムの心臓部である。ExpressでHTTPサーバーを、`ws`でWebSocketサーバーを構築。審議の全ロジック（討論ループ、人格ごとのAIへの問い合わせ、投票プロセス管理）を司る。AIモデルへの接続は、デフォルトでLM Studio等のローカルAI環境 (`localhost:1234`) を想定しており、`.env`ファイルで接続先ホスト (`AI_HOST`) 及びポート (`AI_PORT`) を変更可能。
-
-- **通信 (Real-time Communication)**: WebSocket
-    - #### **極秘事項**
-      `server.js` (サーバー) と `renderer.js` (クライアント) を繋ぐ神経回路。審議状態のあらゆる変化（思考中、発言、投票、最終結論など）をリアルタイムにフロントエンドへ伝達し、緊迫したUI表示を実現する。
-
 - **表示 (Frontend)**: Electron, HTML/CSS/JavaScript
-    - #### **極秘事項**
-      - **`main.js`**: Electronのメインプロセス。アプリケーションのライフサイクルを管理し、表示用のブラウザウィンドウを生成する。
-      - **`preload.js`**: 安全なプロセス間通信を実現するためのスクリプト。限定された機能をレンダラープロセスに公開する。
-      - **`renderer.js`**: レンダラープロセス。司令室のコンソールに相当し、サーバーからの情報を受信してUI（ログ、MAGIの状態ランプ、最終結論）を描画する。ユーザーからのコマンド入力も処理する。
-      - **`index.html` / `style.css`**: UIの骨格と外観を定義する。NERV本部のコンソールを模した、黒とオレンジ基調の厳格なデザインを採用。
+  - **`main.js`**: Electronのメインプロセス
+  - **`preload.js`**: セキュアなプリロードスクリプト
+  - **`renderer.js`**: レンダラープロセス（API呼び出し、UI描画）
+  - **`server.js`**: 静的ファイルサーバー（Express）
+  - **`index.html` / `style.css`**: UIの骨格と外観
 
-### **警告 (という名の建前)**
-
-**本システムの解析および無許可のアクセスは固く禁ずる。全ての操作は記録されている。**
-**FOR NERV EYES ONLY**
-
-...にもかかわらず、本システムはMITライセンスの下で公開されている。矛盾こそが、世界の真理である。
+- **通信**: REST API（ポーリング方式）
+  - `GET /api/magi/status` を500msでポーリングして思考状態を取得
+  - WebSocketは廃止
 
 ---
 
@@ -72,60 +100,25 @@
 
 ### Overview
 
-This project is a personality-based consensus-building AI system modeled after the MAGI, the triumvirate of supercomputers that form the core of the special agency NERV. Three AIs, each with a distinct personality, deliberate, analyze, and derive a final conclusion for a given agenda.
+This is the frontend for a personality-based consensus-building AI system modeled after the MAGI supercomputers of NERV.
 
-- **MELCHIOR-1**: The personality of a scientist. It pursues conclusions based on logic and data from a purely scientific perspective.
-- **BALTHAZAR-2**: The personality of a mother. It prioritizes humanitarian protection based on ethics and maternal instincts.
-- **CASPER-3**: The personality of a woman and a realist. It presents the most pragmatic options based on emotion and survival strategy.
+**Since v2.0.0-alpha**, this system has been restructured to work with the MAGI Brain API (MAGI-DEV.md compliant) and provides only the GUI.
 
-The objective is to derive multifaceted and profound conclusions, unattainable by a single AI, through consensus from these three differing viewpoints.
+### Architecture
 
-### Features
-
-- **Triumvirate Consensus System**: Three independent AI personalities simultaneously deliberate on a single agenda.
-- **Multi-faceted Deliberation Process**: Each personality questions and refutes the others' opinions, approaching the core of the issue through repeated dialogue.
-- **Final Voting Sequence**: If deliberations reach a stalemate, the system forcibly transitions to a final voting sequence to derive a conclusion by majority rule.
-- **Maintenance Mode (`AKAGI_CHK`)**: A diagnostic mode for monitoring and verifying the system's internal operations. All internal processes are displayed as logs.
+The frontend communicates with the external MAGI Brain API:
+- `POST /api/magi/discuss` - Start a discussion
+- `POST /api/magi/broadcast` - Broadcast a query
+- `GET /api/magi/status` - Poll thinking status
 
 ### Operating Procedures
 
-1.  **Install Dependencies**:
-    ```sh
-    npm install
-    ```
-2.  **Configure Environment Variables**:
-    Create a `.env` file based on `.env.template` and specify the connection details (host, port) for the AI model. You may optionally point all personalities to a single endpoint by setting `AI_URL`, or assign individual LM Studio endpoints with `MELCHIOR_AI_URL`, `BALTHAZAR_AI_URL`, and `CASPER_AI_URL`. When these per-MAGI variables are omitted, the common configuration is used.
-3.  **Start the System**:
-    ```sh
-    node server.js
-    ```
-    This will start the server and launch the Electron-based GUI.
-4.  **Submit an Agenda**:
-    Enter the agenda into the interface and press the "Start Deliberation" button.
-5.  **Special Commands**:
-    - `/maintenance_on`: Transitions the system to Maintenance Mode. All internal verification logs will be displayed.
-    - `/maintenance_off`: Exits Maintenance Mode and returns to normal operational mode.
+1. **Install Dependencies**: `npm install`
+2. **Configure**: Copy `.env.example` to `.env` and set `MAGI_API_URL`
+3. **Start**: `node server.js`
 
-### Technology Stack
+### **WARNING**
 
-- **Backend**: Node.js, Express
-    - #### **TOP SECRET**
-      `server.js` is the heart of the system. It builds an HTTP server with Express and a WebSocket server with `ws`. It governs all deliberation logic (discussion loops, queries to each AI personality, voting process management). Connection to the AI model is configured for a local environment like LM Studio (`localhost:1234`) by default, but the host (`AI_HOST`) and port (`AI_PORT`) can be modified via the `.env` file.
-
-- **Real-time Communication**: WebSocket
-    - #### **TOP SECRET**
-      This is the real-time neural link between the server (`server.js`) and the client (`renderer.js`). It broadcasts every state change (thinking, speaking, voting, final conclusion) to the frontend, enabling the tense UI display.
-
-- **Frontend**: Electron, HTML/CSS/JavaScript
-    - #### **TOP SECRET**
-      - **`main.js`**: The Electron main process. It manages the application lifecycle and creates the browser window for display.
-      - **`preload.js`**: A script for secure inter-process communication, exposing limited functionalities to the renderer process.
-      - **`renderer.js`**: The renderer process, equivalent to the command center console. It receives data from the server to render the UI (logs, MAGI status lights, final verdict) and handles user command inputs.
-      - **`index.html` / `style.css`**: Defines the UI's structure and appearance, adopting a strict black and orange theme reminiscent of the NERV headquarters' consoles.
-
-### **WARNING (Official Stance)**
-
-**ANALYSIS AND UNAUTHORIZED ACCESS TO THIS SYSTEM ARE STRICTLY PROHIBITED. ALL OPERATIONS ARE LOGGED.**
 **FOR NERV EYES ONLY**
 
-...Despite this, the system is released under the MIT License. Contradiction, after all, is the essence of truth.
+Released under the MIT License.
