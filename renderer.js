@@ -1,10 +1,10 @@
 /**
  * MAGI System Frontend Renderer
- * Version: 2.0.0-alpha (MAGI-DEV.md準拠フロントエンド版)
+ * Version: 2.1.0-alpha (MAGI-DEV.md準拠フロントエンド版)
  * 
  * 外部MAGI Brain API (192.168.2.83:3000) を呼び出してUIを更新します。
- * - POST /api/magi/discuss: 合議モード
- * - POST /api/magi/broadcast: 一斉送信モード
+ * - POST /api/magi/discuss: 合議モード (MAGI_MODE=1)
+ * - POST /api/magi/broadcast: 一斉送信モード (MAGI_MODE=2)
  * - GET /api/magi/status: 思考ステータス取得
  */
 (function () {
@@ -16,6 +16,7 @@
   // ====== グローバル設定 ======
   const MAGI_IDS = ['MELCHIOR-1', 'BALTHASAR-2', 'CASPER-3'];
   let MAGI_API_URL = 'http://192.168.2.83:3000'; // デフォルト、/configから取得
+  let MAGI_MODE = 1; // 1=合議モード, 2=一斉送信モード（/configから取得）
   let isRunning = false;
   let statusPollingInterval = null;
   const STATUS_POLLING_INTERVAL_MS = 500; // 思考状態のポーリング間隔
@@ -40,6 +41,12 @@
         if (config.magiApiUrl) {
           MAGI_API_URL = config.magiApiUrl;
           console.log(`MAGI API URL: ${MAGI_API_URL}`);
+        }
+        if (config.magiMode) {
+          MAGI_MODE = config.magiMode;
+          const modeName = MAGI_MODE === 1 ? '合議モード' : '一斉送信モード';
+          console.log(`動作モード: ${modeName} (MAGI_MODE=${MAGI_MODE})`);
+          log(`動作モード: ${modeName}`);
         }
         if (config.screensaverTimeout) {
           SCREENSAVER_TIMEOUT = config.screensaverTimeout * 1000;
@@ -394,14 +401,23 @@
         return;
       }
 
-      // 通常の合議モード
+      // 動作モードに応じて処理を切り替え
       isRunning = true;
       deactivateScreensaver();
       resetScreensaverTimer();
       setButton('stop');
       resetForNewRun();
-      startStatusPolling();
-      startDiscussion(agenda);
+
+      if (MAGI_MODE === 2) {
+        // 一斉送信モード
+        log('【一斉送信モード】で実行します');
+        startBroadcast(agenda);
+      } else {
+        // 合議モード（デフォルト）
+        log('【合議モード】で実行します');
+        startStatusPolling();
+        startDiscussion(agenda);
+      }
     }
 
     function emergencyStop() {

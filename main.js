@@ -1,8 +1,16 @@
-// Electron main process
+/**
+ * MAGI System Electron Main Process
+ * Version: 2.1.0-alpha
+ */
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
+require('dotenv').config();
 
 let win = null;
+
+// POETとSTART_URLを環境変数から取得（整合性を保つ）
+const PORT = parseInt(process.env.PORT, 10) || 8080;
+const START_URL = process.env.START_URL || `http://localhost:${PORT}`;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -20,8 +28,7 @@ function createWindow() {
     }
   });
 
-  const startURL = process.env.START_URL || 'http://localhost:3000';
-  win.loadURL(startURL);
+  win.loadURL(START_URL);
 
   // ★ 自動で DevTools を開かない（従来の openDevTools() 呼び出しは削除）
   // もし一時的に起動したい場合だけ、環境変数で明示的に有効化:
