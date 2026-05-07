@@ -1,0 +1,26 @@
+{
+  "name": "magi-system-ui",
+  "version": "3.0.0",
+  "description": "MAGI System V3 frontend for the MAGI Brain API",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon --watch . --ext js,html,css --ignore logs/ server.js",
+    "electron": "electron ."
+  },
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.1",
+    "electron": "^30.0.0",
+    "express": "^4.19.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  }
+}
